@@ -47,6 +47,8 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		LPCSTR sh = *dbg_shader_def ? *dbg_shader_def : "";
 		LPCSTR tx = *dbg_texture_def ? *dbg_texture_def : "";
 		lewd_leaf = strstr(sh, "leaf") || strstr(tx, "leaf") || strstr(tx, "list") || strstr(tx, "kust");
+		static int lewd_logged = 0;      // first tree materials of a level -> the game log (leaf detection check)
+		if (lewd_logged < 40) { lewd_logged++; Msg("* [LEWD B10] tree visual shader '%s' texture '%s' leaf %d", sh, tx, lewd_leaf ? 1 : 0); }
 	}
 
 	D3DVERTEXELEMENT9* vFormat = NULL;
