@@ -219,3 +219,39 @@ void COLLIDER::r_free()
 {
 	rd.clear_and_free();
 }
+
+
+// LEWD destructible level geometry (see xrCDB.h)
+namespace CDB
+{
+	const TRI* lewd_hidden_base[2] = {0, 0};
+	u32 lewd_hidden_count[2] = {0, 0};
+	u8* lewd_hidden_bits[2] = {0, 0};
+
+	bool lewd_hide_tri(const TRI* base, u32 count, u32 id)
+	{
+		if (!base || id >= count) return false;
+		int s = -1;
+		for (int i = 0; i < 2; i++) if (lewd_hidden_base[i] == base) { s = i; break; }
+		if (s < 0)
+		{
+			for (int i = 0; i < 2; i++) if (!lewd_hidden_base[i]) { s = i; break; }
+			if (s < 0) return false;
+			lewd_hidden_bits[s] = xr_alloc<u8>(count);
+			ZeroMemory(lewd_hidden_bits[s], count);
+			lewd_hidden_count[s] = count;
+			lewd_hidden_base[s] = base;
+		}
+		lewd_hidden_bits[s][id] = 1;
+		return true;
+	}
+
+	void lewd_hidden_reset()
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			if (lewd_hidden_bits[i]) xr_free(lewd_hidden_bits[i]);
+			lewd_hidden_bits[i] = 0; lewd_hidden_base[i] = 0; lewd_hidden_count[i] = 0;
+		}
+	}
+}

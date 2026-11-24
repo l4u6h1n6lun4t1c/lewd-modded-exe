@@ -700,7 +700,11 @@ static bool lewd_hide_loaded = false;
 
 static void lewd_hide_load()
 {
-	if (lewd_hide_loaded && lewd_hide_level == Level().name()) return;
+	// a new level object (level change OR a save loaded on the same level) has new collision / HOM models
+	static const void* lewd_hide_level_obj = 0;
+	if (lewd_hide_loaded && lewd_hide_level_obj == (const void*)Level().ObjectSpace.GetStaticTris()) return;
+	lewd_hide_level_obj = (const void*)Level().ObjectSpace.GetStaticTris();
+	CDB::lewd_hidden_reset();       // models of the previous level are gone
 	lewd_hide_loaded = true;
 	lewd_hide_level = Level().name();
 	lewd_hide_groups.clear();
@@ -764,7 +768,7 @@ int lewd_static_hide(int g)
 	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
 	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
 	for (u32 id : G.cform)
-		if ((int)id < tcount) tris[id].material = CDB::LEWD_TRI_HIDDEN;
+		CDB::lewd_hide_tri(tris, (u32)tcount, id);
 	// occluders
 	::Render->lewd_hide_occluders(G.box);
 	return (int)hidden;

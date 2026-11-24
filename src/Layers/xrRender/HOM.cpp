@@ -457,13 +457,12 @@ u32 CHOM::lewd_hide_box(const Fobb& box)
 	for (int i = 0; i < m_pModel->get_tris_count(); i++)
 	{
 		CDB::TRI& T = tris[i];
-		if (T.material == CDB::LEWD_TRI_HIDDEN) continue;
+		if (CDB::lewd_hidden(&T)) continue;
 		Fvector c; c.add(verts[T.verts[0]], verts[T.verts[1]]).add(verts[T.verts[2]]).div(3.f);
 		Fvector l; inv.transform_tiny(l, c);
 		if (_abs(l.x) <= box.m_halfsize.x && _abs(l.y) <= box.m_halfsize.y && _abs(l.z) <= box.m_halfsize.z)
 		{
-			T.material = CDB::LEWD_TRI_HIDDEN;
-			n++;
+			if (CDB::lewd_hide_tri(tris, (u32)m_pModel->get_tris_count(), (u32)i)) n++;
 		}
 	}
 	return n;
