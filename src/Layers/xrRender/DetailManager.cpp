@@ -386,6 +386,13 @@ void CDetailManager::UpdateVisibleM()
 								Item.alpha_target = 0;
 								continue;
 							}
+							// LEWD B10: grass inside a burnt circle is gone
+							if (!g_burn_circles.empty() && burn_circles_hit(Item.mRotY.c.x, Item.mRotY.c.z))
+							{
+								Item.alpha_target = 0;
+								continue;
+							}
+
 							u32 vis_id = 0;
 							if (ssa > r_ssaCHEAP) vis_id = Item.vis_ID;
 

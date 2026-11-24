@@ -738,6 +738,15 @@ static void lewd_hide_load()
 	Msg("* [LEWD] level.lewd_hide: %u groups", n);
 }
 
+// LEWD B10: burnt circles (grass and tree leaves inside are not drawn), see IGame_Persistent.h
+void burn_area_add(Fvector pos, float radius)
+{
+	SBurnCircle c; c.x = pos.x; c.z = pos.z; c.r2 = radius * radius;
+	if (g_burn_circles.size() < 4096) g_burn_circles.push_back(c);
+}
+void burn_area_clear() { g_burn_circles.clear(); }
+int burn_area_count() { return (int)g_burn_circles.size(); }
+
 int lewd_static_groups()
 {
 	lewd_hide_load();
@@ -3232,6 +3241,9 @@ void CLevel::script_register(lua_State* L)
 		[
 			def("lewd_static_hide", &lewd_static_hide),      // LEWD destructible level geometry
 			def("lewd_static_groups", &lewd_static_groups),
+			def("burn_area_add", &burn_area_add),            // LEWD B10
+			def("burn_area_clear", &burn_area_clear),
+			def("burn_area_count", &burn_area_count),
 			//Alundaio: Extend level namespace exports
 #ifdef NAMESPACE_LEVEL_EXPORTS
 			def("send", &g_send), //allow the ability to send netpacket to level

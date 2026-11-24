@@ -649,3 +649,16 @@ float IGame_Persistent::GrassBenderToValue(float& current, float go_to, float in
 
 	return current < go_to ? r_value : -r_value;
 }
+
+
+// LEWD B10 (see IGame_Persistent.h)
+ENGINE_API xr_vector<SBurnCircle> g_burn_circles;
+ENGINE_API bool burn_circles_hit(float x, float z)
+{
+	for (const SBurnCircle& c : g_burn_circles)
+	{
+		float dx = x - c.x, dz = z - c.z;
+		if (dx * dx + dz * dz <= c.r2) return true;
+	}
+	return false;
+}
