@@ -455,3 +455,32 @@ void CRender::Load3DFluid()
 		FS.r_close(F);
 	}
 }
+
+
+// LEWD destructible level geometry: static level triangles of a broken building part become degenerate (indices
+// 0,0,0 -> zero area, not rasterized) in the shared level index buffer. Index buffers are D3D11_USAGE_DEFAULT
+// (dx10BufferUtils::CreateBuffer), so UpdateSubresource can patch a byte range in place.
+u32 CRender::lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n)
+{
+	xr_vector<ID3DIndexBuffer*>& _IB = alt ? xIB : nIB;
+	if (ib >= _IB.size() || !_IB[ib] || !offsets || !counts) return 0;
+	static xr_vector<u16> zeros;
+	u32 hidden = 0;
+	for (u32 i = 0; i < n; i++)
+	{
+		u32 idx = counts[i] * 3;
+		if (!idx) continue;
+		if (zeros.size() < idx) zeros.resize(idx, 0);
+		D3D11_BOX b;
+		b.left = offsets[i] * 2; b.right = (offsets[i] + idx) * 2;
+		b.top = 0; b.bottom = 1; b.front = 0; b.back = 1;
+		HW.pContext->UpdateSubresource(_IB[ib], 0, &b, &zeros[0], 0, 0);
+		hidden += counts[i];
+	}
+	return hidden;
+}
+
+u32 CRender::lewd_hide_occluders(const Fobb& box)
+{
+	return HOM.lewd_hide_box(box);
+}

@@ -56,6 +56,10 @@ namespace CDB
 
 	// LEWD EMBREE: per-model Embree state (lewd_embree.h). Only the level static model gets one.
 	struct lewd_embree_state;
+	// LEWD (destructible level geometry): a static triangle whose material is this id is HIDDEN - every collider
+	// query (ray / box / obb / frustum) skips it. Set by CObjectSpace::lewd_hide_static_box, never by level data
+	// (14-bit material ids in game levels stay far below it).
+	const u32 LEWD_TRI_HIDDEN = 0x3FFF;
 
 	// Build callback
 	typedef void __stdcall build_callback(Fvector* V, int Vcnt, TRI* T, int Tcnt, void* params);

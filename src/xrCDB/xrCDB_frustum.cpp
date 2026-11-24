@@ -35,6 +35,7 @@ public:
 
 	void _prim(DWORD prim)
 	{
+		if (tris[prim].material == LEWD_TRI_HIDDEN) return;
 		if (bClass3)
 		{
 			sPoly src, dst;

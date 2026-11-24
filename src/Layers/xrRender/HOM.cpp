@@ -442,3 +442,29 @@ void CHOM::stats()
 	}
 }
 #endif
+
+
+// LEWD destructible level geometry: an occluder of a broken building must stop hiding things behind it. Its triangle
+// in the HOM collision model gets the hidden material, which every CDB query (also the HOM frustum query) skips.
+u32 CHOM::lewd_hide_box(const Fobb& box)
+{
+	if (!m_pModel) return 0;
+	Fmatrix M; box.xform_get(M);
+	Fmatrix inv; inv.invert(M);
+	CDB::TRI* tris = m_pModel->get_tris();
+	Fvector* verts = m_pModel->get_verts();
+	u32 n = 0;
+	for (int i = 0; i < m_pModel->get_tris_count(); i++)
+	{
+		CDB::TRI& T = tris[i];
+		if (T.material == CDB::LEWD_TRI_HIDDEN) continue;
+		Fvector c; c.add(verts[T.verts[0]], verts[T.verts[1]]).add(verts[T.verts[2]]).div(3.f);
+		Fvector l; inv.transform_tiny(l, c);
+		if (_abs(l.x) <= box.m_halfsize.x && _abs(l.y) <= box.m_halfsize.y && _abs(l.z) <= box.m_halfsize.z)
+		{
+			T.material = CDB::LEWD_TRI_HIDDEN;
+			n++;
+		}
+	}
+	return n;
+}

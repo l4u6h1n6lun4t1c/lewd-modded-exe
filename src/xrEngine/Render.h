@@ -418,6 +418,13 @@ public:
 	virtual void rmNormal() = 0;
 	virtual u32 memory_usage() = 0;
 	virtual u32 active_phase() = 0; //Swartz: actor shadow
+	// LEWD destructible level geometry: make static level triangles disappear at runtime. 'alt' = 0 main geometry
+	// (level.geom), 1 fast / shadow geometry (level.geomx); 'ib' = index buffer id; runs of 'counts[i]' triangles
+	// starting at absolute index 'offsets[i]' of that buffer are turned into degenerate triangles (indices 0,0,0).
+	// Returns the number of triangles hidden. Default: not supported by this renderer (0).
+	virtual u32 lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n) { return 0; }
+	// LEWD: occluders (level.hom) whose centre lies inside the box stop occluding
+	virtual u32 lewd_hide_occluders(const Fobb& box) { return 0; }
 	virtual void RenderToTarget(RRT target) = 0;
 
 	// GPU timeline scope around a pass drawn from outside the renderer

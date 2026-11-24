@@ -282,6 +282,7 @@ public:
 
 	void _prim(DWORD prim)
 	{
+		if (tris[prim].material == LEWD_TRI_HIDDEN) return;
 		float u, v, r;
 		if (!_tri(tris[prim].verts, u, v, r)) return;
 		if (r <= 0 || r > rRange) return;

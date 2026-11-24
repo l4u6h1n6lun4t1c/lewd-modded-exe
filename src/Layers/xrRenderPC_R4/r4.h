@@ -237,6 +237,9 @@ public:
 	D3DVERTEXELEMENT9* getVB_Format(int id, BOOL _alt = FALSE);
 	ID3DVertexBuffer* getVB(int id, BOOL _alt = FALSE);
 	ID3DIndexBuffer* getIB(int id, BOOL _alt = FALSE);
+	// LEWD destructible level geometry (see IRender_interface)
+	virtual u32 lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n);
+	virtual u32 lewd_hide_occluders(const Fobb& box);
 	FSlideWindowItem* getSWI(int id);
 	IRender_Portal* getPortal(int id);
 	IRender_Sector* getSectorActive();

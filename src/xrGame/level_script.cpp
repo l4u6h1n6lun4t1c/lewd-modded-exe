@@ -680,6 +680,97 @@ bool patrol_path_exists(LPCSTR patrol_path)
 	return (!!ai().patrol_paths().path(patrol_path, true));
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// LEWD destructible level geometry. A mod ships levels\<level>\level.lewd_hide next to the untouched level files:
+//   "LWHS" u32 version(1) u32 groups, per group: Fobb box (9f rotate, 3f translate, 3f halfsize),
+//   u32 runs, runs x {u32 alt, u32 ib, u32 first index, u32 triangles}, u32 cform tris, cform triangle ids.
+// level.lewd_static_hide(group) hides that group's level triangles (render main + fast geometry, collision,
+// occluders) for the rest of the session; the script re-applies its list after a load. Returns triangles hidden
+// (render) or -1 when the level has no such file / the group is out of range / already hidden.
+struct lewd_hide_group
+{
+	Fobb box;
+	xr_vector<u32> runs;     // 4 u32 per run
+	xr_vector<u32> cform;
+	bool done;
+};
+static shared_str lewd_hide_level;
+static xr_vector<lewd_hide_group> lewd_hide_groups;
+static bool lewd_hide_loaded = false;
+
+static void lewd_hide_load()
+{
+	if (lewd_hide_loaded && lewd_hide_level == Level().name()) return;
+	lewd_hide_loaded = true;
+	lewd_hide_level = Level().name();
+	lewd_hide_groups.clear();
+	string_path fn;
+	if (!FS.exist(fn, "$level$", "level.lewd_hide")) return;
+	IReader* F = FS.r_open(fn);
+	if (!F) return;
+	u32 magic = F->r_u32(), ver = F->r_u32(), n = F->r_u32();
+	if (magic != 0x5348574C /*LWHS*/ || ver != 1)
+	{
+		Msg("! [LEWD] level.lewd_hide: bad header");
+		FS.r_close(F);
+		return;
+	}
+	lewd_hide_groups.resize(n);
+	for (u32 g = 0; g < n && !F->eof(); g++)
+	{
+		lewd_hide_group& G = lewd_hide_groups[g];
+		F->r(&G.box.m_rotate, sizeof(Fmatrix33));
+		F->r_fvector3(G.box.m_translate);
+		F->r_fvector3(G.box.m_halfsize);
+		u32 r = F->r_u32();
+		G.runs.resize(r * 4);
+		if (r) F->r(&G.runs[0], r * 16);
+		u32 c = F->r_u32();
+		G.cform.resize(c);
+		if (c) F->r(&G.cform[0], c * 4);
+		G.done = false;
+	}
+	FS.r_close(F);
+	Msg("* [LEWD] level.lewd_hide: %u groups", n);
+}
+
+int lewd_static_groups()
+{
+	lewd_hide_load();
+	return (int)lewd_hide_groups.size();
+}
+
+int lewd_static_hide(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.done = true;
+	u32 hidden = 0;
+	// render: one call per (alt, ib) batch of runs
+	for (u32 i = 0; i < G.runs.size();)
+	{
+		u32 alt = G.runs[i], ib = G.runs[i + 1];
+		xr_vector<u32> offs, cnts;
+		while (i < G.runs.size() && G.runs[i] == alt && G.runs[i + 1] == ib)
+		{
+			offs.push_back(G.runs[i + 2]); cnts.push_back(G.runs[i + 3]);
+			i += 4;
+		}
+		u32 h = ::Render->lewd_hide_static_tris(alt, ib, &offs[0], &cnts[0], (u32)offs.size());
+		if (!alt) hidden += h;
+	}
+	// collision
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		if ((int)id < tcount) tris[id].material = CDB::LEWD_TRI_HIDDEN;
+	// occluders
+	::Render->lewd_hide_occluders(G.box);
+	return (int)hidden;
+}
+// ---------------------------------------------------------------------------------------------------------------
+
 LPCSTR get_name()
 {
 	return (*Level().name());
@@ -3135,6 +3226,8 @@ void CLevel::script_register(lua_State* L)
 
 	module(L, "level")
 		[
+			def("lewd_static_hide", &lewd_static_hide),      // LEWD destructible level geometry
+			def("lewd_static_groups", &lewd_static_groups),
 			//Alundaio: Extend level namespace exports
 #ifdef NAMESPACE_LEVEL_EXPORTS
 			def("send", &g_send), //allow the ability to send netpacket to level
