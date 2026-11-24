@@ -289,6 +289,13 @@ void CParticlesObject::SetAutoRemove(bool auto_remove)
 	m_bAutoRemove = auto_remove;
 }
 
+void CParticlesObject::SetScale(float s)
+{
+	if (g_dedicated_server) return;
+	IParticleCustom* V = renderable.visual ? renderable.visual->dcast_ParticleCustom() : NULL;
+	if (V) V->SetScale(s);
+}
+
 void CParticlesObject::SetHudMode(bool bHudMode)
 {
 	if (g_dedicated_server) return;

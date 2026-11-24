@@ -25,6 +25,8 @@ public:
 	virtual const shared_str Name() =0;
 	virtual void SetHudMode(BOOL b) =0;
 	virtual BOOL GetHudMode() =0;
+	// LEWD B5: play an effect at a scale (sprite sizes, emitter volume and start velocities); 1 = as authored
+	virtual void SetScale(float s) { }
 };
 
 #endif	//	ParticleCustom_included

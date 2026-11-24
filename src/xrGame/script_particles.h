@@ -55,6 +55,7 @@ public:
 	void SetDirection(const Fvector& dir);
 	void SetOrientation(float yaw, float pitch, float roll);
 	void SetHudMode(bool bHudMode);
+	void SetScale(float s);     // LEWD B5: particles_object:set_scale(s), call before play / play_at_pos
 	Fvector LastPosition() const { return m_transform.c; }
 	void LoadPath(LPCSTR caPathName);
 	void StartPath(bool looped);

@@ -73,6 +73,7 @@ CParticleEffect::CParticleEffect()
 	m_RT_Flags.zero();
 	m_Def = 0;
 	m_fElapsedLimit = 0.f;
+	m_fScale = 1.f;
 	m_MemDT = 0;
 	m_InitialPosition.set(0, 0, 0);
 	m_DestroyCallback = 0;
@@ -114,8 +115,13 @@ void CParticleEffect::RefreshShader()
 	OnDeviceCreate();
 }
 
-void CParticleEffect::UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM)
+void CParticleEffect::UpdateParent(const Fmatrix& m_in, const Fvector& velocity, BOOL bXFORM)
 {
+	Fmatrix m = m_in;
+	if (m_fScale != 1.f)     // LEWD B5: emitter domains / start velocities / local-space particles scale with it
+	{
+		m.i.mul(m_fScale); m.j.mul(m_fScale); m.k.mul(m_fScale);
+	}
 	m_RT_Flags.set(flRT_XFORM, bXFORM);
 	if (bXFORM) m_XFORM.set(m);
 	else
@@ -476,8 +482,8 @@ void ParticleRenderStream(FVF::LIT* pv, u32 count, PAPI::Particle * particles, C
 		if (pPE->m_Def->m_Flags.is(CPEDef::dfFramed))
 			pPE->m_Def->m_Frame.CalculateTC(iFloor(float(m.frame) / 255.f), lt, rb);
 
-		float r_x = m.size.x * 0.5f;
-		float r_y = m.size.y * 0.5f;
+		float r_x = m.size.x * 0.5f * pPE->m_fScale;    // LEWD B5
+		float r_y = m.size.y * 0.5f * pPE->m_fScale;
 		float speed = 0.f;
 		bool speed_calculated = false;
 

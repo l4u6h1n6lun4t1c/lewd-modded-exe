@@ -141,6 +141,7 @@ namespace PS
 		virtual void OnDeviceDestroy();
 
 		virtual void UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM);
+		virtual void SetScale(float s);       // LEWD B5: every effect of the group, children inherit it
 
 		BOOL Compile(CPGDef* def);
 

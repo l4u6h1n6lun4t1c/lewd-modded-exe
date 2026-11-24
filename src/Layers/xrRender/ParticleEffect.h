@@ -21,6 +21,7 @@ namespace PS
 		friend class CPEDef;
 	protected:
 		float m_fElapsedLimit;
+		float m_fScale;     // LEWD B5 (SetScale): sprite sizes x scale, parent transform scaled
 
 		int m_HandleEffect;
 		int m_HandleActionList;
@@ -63,6 +64,7 @@ namespace PS
 		virtual void OnDeviceDestroy();
 
 		virtual void UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM);
+		virtual void SetScale(float s) { m_fScale = s > 0.001f ? s : 0.001f; }
 
 		BOOL Compile(CPEDef* def);
 

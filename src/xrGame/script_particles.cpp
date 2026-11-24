@@ -163,6 +163,11 @@ void CScriptParticles::SetOrientation(float yaw, float pitch, float roll)
 	m_particles->SetXFORM(m_transform);
 }
 
+void CScriptParticles::SetScale(float s)
+{
+	if (m_particles) m_particles->SetScale(s);
+}
+
 void CScriptParticles::SetHudMode(bool bHudMode)
 {
 	m_particles->SetHudMode(bHudMode);
