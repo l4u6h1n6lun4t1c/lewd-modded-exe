@@ -127,6 +127,8 @@ void CRender::level_Unload()
 	if (0 == g_pGameLevel) return;
 	if (!b_loaded) return;
 
+	g_lewd_level_shader_names.clear(); g_lewd_level_shader_names.shrink_to_fit();   // LEWD B10: shared_str before exit
+
 	u32 I;
 
 	// HOM
@@ -467,19 +469,24 @@ u32 CRender::lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u3
 {
 	xr_vector<ID3DIndexBuffer*>& _IB = alt ? xIB : nIB;
 	if (ib >= _IB.size() || !_IB[ib] || !offsets || !counts) return 0;
-	static xr_vector<u16> zeros;
+	// zero indices for the longest run (no static container: a static xr_vector freed at exit corrupted the heap)
+	u32 most = 0;
+	for (u32 i = 0; i < n; i++) most = _max(most, counts[i] * 3);
+	if (!most) return 0;
+	u16* zeros = xr_alloc<u16>(most);
+	ZeroMemory(zeros, most * sizeof(u16));
 	u32 hidden = 0;
 	for (u32 i = 0; i < n; i++)
 	{
 		u32 idx = counts[i] * 3;
 		if (!idx) continue;
-		if (zeros.size() < idx) zeros.resize(idx, 0);
 		D3D11_BOX b;
 		b.left = offsets[i] * 2; b.right = (offsets[i] + idx) * 2;
 		b.top = 0; b.bottom = 1; b.front = 0; b.back = 1;
-		HW.pContext->UpdateSubresource(_IB[ib], 0, &b, &zeros[0], 0, 0);
+		HW.pContext->UpdateSubresource(_IB[ib], 0, &b, zeros, 0, 0);
 		hidden += counts[i];
 	}
+	xr_free(zeros);
 	return hidden;
 }
 
