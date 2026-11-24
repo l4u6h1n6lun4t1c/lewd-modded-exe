@@ -147,7 +147,13 @@ void CDestroyablePhysicsObject::Destroy()
 		Fvector c;
 		XFORM().transform_tiny(c, Visual()->getVisData().sphere.P);
 		m.c.set(c);
-		intrusive_ptr<CParticlesObject> ps = Particles::Details::Create(*m_destroy_particles, TRUE);
+		// a LOOPED destroy effect (e.g. a particle overhaul's destroy_wood_00.pg) cannot auto-remove (FATAL in
+		// CParticlesObject::Init, bench 2026-11-24) and would burn forever: probe first, play only one-shot effects
+		intrusive_ptr<CParticlesObject> probe = Particles::Details::Create(*m_destroy_particles, FALSE);
+		bool looped = !probe || probe->IsLooped();
+		Particles::Details::Destroy(probe);
+		intrusive_ptr<CParticlesObject> ps = looped ? intrusive_ptr<CParticlesObject>() :
+			Particles::Details::Create(*m_destroy_particles, TRUE);
 		if (ps)
 		{
 			ps->UpdateParent(m, Fvector().set(0.f, 0.f, 0.f));
