@@ -5,6 +5,9 @@ struct FSlideWindowItem;
 
 #include "FBasicVisual.h"
 
+// LEWD B10: "shader/texture list" of every level shader id (filled by the R4 loader; level visuals carry only the id)
+extern xr_vector<shared_str> g_lewd_level_shader_names;
+
 class FTreeVisual : public dxRender_Visual, public IRender_Mesh
 {
 private:

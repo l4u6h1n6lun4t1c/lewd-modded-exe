@@ -26,6 +26,8 @@ shared_str c_c_PrevBendersPos;
 shared_str c_c_BendersPos;
 shared_str c_c_BendersSetup;
 
+xr_vector<shared_str> g_lewd_level_shader_names;     // LEWD B10
+
 FTreeVisual::FTreeVisual(void)
 {
 	lewd_leaf = false;
@@ -43,9 +45,14 @@ void FTreeVisual::Release()
 void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 {
 	dxRender_Visual::Load(N, data, dwFlags);
-	{	// LEWD B10: leaves = a leaf shader (flora\leaf_wave and kin) or a leaf / bush texture
+	{	// LEWD B10: leaves = a leaf shader (flora\leaf_wave and kin) or a leaf / bush texture. Level tree visuals
+		// carry only a shader id (OGF header) -> name from the level's shader list
 		LPCSTR sh = *dbg_shader_def ? *dbg_shader_def : "";
 		LPCSTR tx = *dbg_texture_def ? *dbg_texture_def : "";
+		ogf_header hdr;
+		if (data->r_chunk_safe(OGF_HEADER, &hdr, sizeof(hdr)) && hdr.shader_id < g_lewd_level_shader_names.size()
+			&& *g_lewd_level_shader_names[hdr.shader_id])
+			sh = tx = *g_lewd_level_shader_names[hdr.shader_id];     // "shader/texture list" covers both tests
 		lewd_leaf = strstr(sh, "leaf") || strstr(tx, "leaf") || strstr(tx, "list") || strstr(tx, "kust");
 		static int lewd_logged = 0;      // first tree materials of a level -> the game log (leaf detection check)
 		if (lewd_logged < 40) { lewd_logged++; Msg("* [LEWD B10] tree visual shader '%s' texture '%s' leaf %d", sh, tx, lewd_leaf ? 1 : 0); }
