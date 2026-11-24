@@ -2,6 +2,7 @@
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
+#include "../xrRender/FTreeVisual.h"     // LEWD B10 level shader names
 #include "../../xrEngine/fmesh.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrEngine/x_ray.h"
@@ -38,12 +39,14 @@ void CRender::level_Load(IReader* fs)
 		R_ASSERT2(chunk, "Level doesn't builded correctly.");
 		u32 count = chunk->r_u32();
 		Shaders.resize(count);
+		g_lewd_level_shader_names.clear(); g_lewd_level_shader_names.resize(count);     // LEWD B10
 		for (u32 i = 0; i < count; i++) // skip first shader as "reserved" one
 		{
 			string512 n_sh, n_tlist;
 			LPCSTR n = LPCSTR(chunk->pointer());
 			chunk->skip_stringZ();
 			if (0 == n[0]) continue;
+			g_lewd_level_shader_names[i] = n;
 			xr_strcpy(n_sh, n);
 			LPSTR delim = strchr(n_sh, '/');
 			*delim = 0;
