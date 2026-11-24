@@ -52,6 +52,7 @@ public:
 
 	void Prim(DWORD InPrim)
 	{
+		if (tris[prim].material == LEWD_TRI_HIDDEN) return;
 		if (bClass3)
 		{
 			Src.resize(3);
