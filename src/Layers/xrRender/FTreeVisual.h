@@ -20,6 +20,8 @@ protected:
 	_5color c_bias;
 	Fmatrix xform;
 	bool lewd_leaf;     // LEWD B10: leaf / bush material (skipped inside a burnt circle -> bare trunk)
+	// LEWD B10: leaves of a tree / bush standing in a burnt circle are gone, trunk and branches stay
+	IC bool lewd_burnt() const { return lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z); }
 public:
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
