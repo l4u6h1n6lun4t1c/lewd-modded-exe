@@ -6,6 +6,8 @@
 #include "hit_immunity.h"
 #include "damage_manager.h"
 #include "DestroyablePhysicsObject.h"
+#include "ParticlesObject.h"
+#include "GamePersistent.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "xrServer_Objects_ALife.h"
@@ -138,7 +140,19 @@ void CDestroyablePhysicsObject::Destroy()
 		m.i.crossproduct(m.j, hdir);
 		m.i.normalize();
 		m.k.crossproduct(m.i, m.j);
-		StartParticles(m_destroy_particles, m, ID());
+		// LEWD B8: was StartParticles(m_destroy_particles, m, ID()) - one bone-attached effect per particle bone,
+		// all at their bone origin (pieces cut from a building share the building's origin -> far from the piece),
+		// and a looped effect kept CanRemoveObject false forever (the broken shell stayed, ~5 fps). Now ONE
+		// free, auto-removed effect at the centre of the visual, independent of this object's life.
+		Fvector c;
+		XFORM().transform_tiny(c, Visual()->getVisData().sphere.P);
+		m.c.set(c);
+		intrusive_ptr<CParticlesObject> ps = Particles::Details::Create(*m_destroy_particles, TRUE);
+		if (ps)
+		{
+			ps->UpdateParent(m, Fvector().set(0.f, 0.f, 0.f));
+			GamePersistent().ps_needtoplay.push_back(ps);     // played next frame, like the actor's head-shot effect
+		}
 	}
 	SheduleRegister();
 }
