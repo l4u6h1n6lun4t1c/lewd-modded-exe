@@ -27,6 +27,8 @@ public:
 	virtual BOOL GetHudMode() =0;
 	virtual void SetLiveUpdate(BOOL b) =0;
 	virtual BOOL GetLiveUpdate() =0;
+	// LEWD B5: play an effect at a scale (sprite sizes, emitter volume and start velocities); 1 = as authored
+	virtual void SetScale(float s) { }
 };
 
 #endif	//	ParticleCustom_included
