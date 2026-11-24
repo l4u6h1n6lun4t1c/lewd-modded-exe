@@ -65,6 +65,7 @@ namespace PS
 
 		virtual void UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM);
 		virtual void SetScale(float s) { m_fScale = s > 0.001f ? s : 0.001f; }
+		IC float GetScale() const { return m_fScale; }
 
 		BOOL Compile(CPEDef* def);
 

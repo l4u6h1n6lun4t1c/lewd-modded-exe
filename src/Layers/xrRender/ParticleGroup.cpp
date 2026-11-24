@@ -212,7 +212,7 @@ void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR e
 	CParticleEffect* C = static_cast<CParticleEffect*>(RImplementation.model_CreatePE(eff_name));
 
 	C->SetHudMode(emitter->GetHudMode());
-	C->SetScale(emitter->m_fScale);       // LEWD B5
+	C->SetScale(emitter->GetScale());       // LEWD B5
 
 	Fmatrix M;
 	M.identity();
@@ -246,7 +246,7 @@ void CParticleGroup::SItem::StartFreeChild(CParticleEffect* emitter, LPCSTR nm, 
 {
 	CParticleEffect* C = static_cast<CParticleEffect*>(RImplementation.model_CreatePE(nm));
 	C->SetHudMode(emitter->GetHudMode());
-	C->SetScale(emitter->m_fScale);       // LEWD B5
+	C->SetScale(emitter->GetScale());       // LEWD B5
 	if (!C->IsLooped())
 	{
 		Fmatrix M;

@@ -482,8 +482,8 @@ void ParticleRenderStream(FVF::LIT* pv, u32 count, PAPI::Particle * particles, C
 		if (pPE->m_Def->m_Flags.is(CPEDef::dfFramed))
 			pPE->m_Def->m_Frame.CalculateTC(iFloor(float(m.frame) / 255.f), lt, rb);
 
-		float r_x = m.size.x * 0.5f * pPE->m_fScale;    // LEWD B5
-		float r_y = m.size.y * 0.5f * pPE->m_fScale;
+		float r_x = m.size.x * 0.5f * pPE->GetScale();    // LEWD B5
+		float r_y = m.size.y * 0.5f * pPE->GetScale();
 		float speed = 0.f;
 		bool speed_calculated = false;
 
