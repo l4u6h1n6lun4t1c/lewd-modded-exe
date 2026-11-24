@@ -19,6 +19,16 @@ class ScriptLight;
 class ScriptGlow;
 
 //-----------------------------------------------------------------------------------------------------------
+// LEWD B10 (burnt grass and trees, LEWD LEVELS notes\ENGINE_PATCH_FIRE_BURN_SPEC.md): x/z circles where fire burnt
+// the ground. The detail (grass) renderer and the tree leaf render skip what stands inside one. Script owned:
+// level.burn_area_add / burn_area_clear / burn_area_count (cleared on level change by IGame_Level).
+struct SBurnCircle
+{
+	float x, z, r2;
+};
+ENGINE_API extern xr_vector<SBurnCircle> g_burn_circles;
+ENGINE_API bool burn_circles_hit(float x, float z);
+
 class ENGINE_API IGame_Persistent :
 #ifndef _EDITOR
 	public DLL_Pure,

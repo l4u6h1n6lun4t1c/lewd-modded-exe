@@ -38,6 +38,7 @@ IGame_Level::IGame_Level()
 IGame_Level::~IGame_Level()
 {
 	Device.secondary_tasks.wait();
+	g_burn_circles.clear();     // LEWD B10: burnt circles belong to this level
 
 	if (Core.ParamsData.test(ECoreParams::nes_texture_storing))
 		Device.m_pRender->ResourcesStoreNecessaryTextures();

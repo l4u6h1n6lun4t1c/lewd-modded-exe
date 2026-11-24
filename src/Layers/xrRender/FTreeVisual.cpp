@@ -28,6 +28,7 @@ shared_str c_c_BendersSetup;
 
 FTreeVisual::FTreeVisual(void)
 {
+	lewd_leaf = false;
 }
 
 FTreeVisual::~FTreeVisual(void)
@@ -42,6 +43,11 @@ void FTreeVisual::Release()
 void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 {
 	dxRender_Visual::Load(N, data, dwFlags);
+	{	// LEWD B10: leaves = a leaf shader (flora\leaf_wave and kin) or a leaf / bush texture
+		LPCSTR sh = *dbg_shader_def ? *dbg_shader_def : "";
+		LPCSTR tx = *dbg_texture_def ? *dbg_texture_def : "";
+		lewd_leaf = strstr(sh, "leaf") || strstr(tx, "leaf") || strstr(tx, "list") || strstr(tx, "kust");
+	}
 
 	D3DVERTEXELEMENT9* vFormat = NULL;
 
@@ -150,6 +156,8 @@ struct FTreeVisual_setup
 
 void FTreeVisual::Render(float LOD)
 {
+	// LEWD B10: leaves of a tree / bush standing in a burnt circle are gone, trunk and branches stay
+	if (lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z)) return;
 	static FTreeVisual_setup tvs, prev_tvs;
 	if (tvs.dwFrame != Device.dwFrame)
 	{
@@ -250,6 +258,7 @@ void FTreeVisual::Copy(dxRender_Visual* pSrc)
 	dxRender_Visual::Copy(pSrc);
 
 	FTreeVisual* pFrom = fast_dynamic_cast<FTreeVisual*>(pSrc);
+	lewd_leaf = pFrom->lewd_leaf;
 
 	PCOPY(rm_geom);
 
