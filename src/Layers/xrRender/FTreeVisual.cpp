@@ -156,8 +156,6 @@ struct FTreeVisual_setup
 
 void FTreeVisual::Render(float LOD)
 {
-	// LEWD B10: leaves of a tree / bush standing in a burnt circle are gone, trunk and branches stay
-	if (lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z)) return;
 	static FTreeVisual_setup tvs, prev_tvs;
 	if (tvs.dwFrame != Device.dwFrame)
 	{
@@ -303,6 +301,7 @@ void FTreeVisual_ST::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_ST::Render(float LOD)
 {
+	if (lewd_burnt()) return;      // LEWD B10 (the draw call is here, not in FTreeVisual::Render)
 	inherited::Render(LOD);
 	RCache.set_Geometry(rm_geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
@@ -344,6 +343,7 @@ void FTreeVisual_PM::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_PM::Render(float LOD)
 {
+	if (lewd_burnt()) return;      // LEWD B10
 	inherited::Render(LOD);
 	int lod_id = last_lod;
 	if (LOD >= 0.f)
