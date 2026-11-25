@@ -1053,6 +1053,12 @@ void CLevel::OnFrame()
     // demonized: update wallmarks before rendering
     ::Render->update_Wallmarks();
 
+	// LEWD B12: camera occlusion fade follows its target object
+	{
+		extern void lewd_cam_occlusion_update();
+		lewd_cam_occlusion_update();
+	}
+
 #ifdef DEBUG_MEMORY_MANAGER
     debug_memory_guard __guard__;
 #endif
