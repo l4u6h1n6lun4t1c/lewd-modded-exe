@@ -2749,7 +2749,7 @@ static void lat_shot(LPCSTR path) { if (lewd_autotest()) lewd_autotest_queue_sho
 static void lat_record_start(LPCSTR dir) { if (lewd_autotest()) lewd_autotest_record(dir); }
 static void lat_record_stop() { if (lewd_autotest()) lewd_autotest_record(""); }
 static u32 lat_record_frame() { return lewd_autotest_record_frame(); }
-static void lat_flush_log() { xrLogger::FlushLog(); }
+static void lat_flush_log() { FlushLog(); }
 
 #pragma optimize("s",on)
 
