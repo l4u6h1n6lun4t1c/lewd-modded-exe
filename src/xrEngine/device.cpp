@@ -3,6 +3,7 @@
 #include "xr_ioconsole.h"
 #include "xr_input.h"
 #include "../xrCore/profiler.h"
+#include "../xrCore/lewd_autotest.h"
 
 #pragma warning(disable:4995)
 // mmsystem.h
@@ -114,6 +115,44 @@ void CRenderDevice::Clear()
 	m_pRender->Clear();
 }
 
+// LEWD AUTOTEST: frame captures, taken from the finished frame right before Present.
+// shot: one picture at an absolute path (.png or .jpg). record: every frame into a folder as
+// 000000.jpg, 000001.jpg ... for a video (run with rs_constant_fps so game time per frame is fixed).
+static xr_vector<xr_string> s_lewd_shots;
+static xr_string s_lewd_record_dir;
+static u32 s_lewd_record_frame = 0;
+
+ENGINE_API void lewd_autotest_queue_shot(LPCSTR path)
+{
+	if (path && *path)
+		s_lewd_shots.push_back(path);
+}
+
+ENGINE_API void lewd_autotest_record(LPCSTR dir)
+{
+	s_lewd_record_dir = dir ? dir : "";
+	s_lewd_record_frame = 0;
+}
+
+ENGINE_API u32 lewd_autotest_record_frame()
+{
+	return s_lewd_record_frame;
+}
+
+static void lewd_autotest_capture()
+{
+	for (const xr_string& p : s_lewd_shots)
+		::Render->Screenshot(IRender_interface::SM_NORMAL, p.c_str());
+	s_lewd_shots.clear();
+
+	if (!s_lewd_record_dir.empty())
+	{
+		string_path p;
+		xr_sprintf(p, "%s\\%06u.jpg", s_lewd_record_dir.c_str(), s_lewd_record_frame++);
+		::Render->Screenshot(IRender_interface::SM_NORMAL, p);
+	}
+}
+
 
 void CRenderDevice::End(void)
 {
@@ -163,6 +202,8 @@ void CRenderDevice::End(void)
 	// Present goes here, so call OA Frame end.
 	if (g_SASH.IsBenchmarkRunning())
 		g_SASH.DisplayFrame(Device.fTimeGlobal);
+	if (lewd_autotest())
+		lewd_autotest_capture(); // before Present: a flip-model back buffer is undefined afterwards
 	m_pRender->End();
 
 # ifdef INGAME_EDITOR
@@ -734,7 +775,8 @@ void CRenderDevice::Run()
 	seqAppStart.Process(rp_AppStart);
 
 	//m_pRender->ClearTarget();
-	SetForegroundWindow(m_hWnd);
+	if (!lewd_autotest()) SetForegroundWindow(m_hWnd);
+	else b_is_Active = TRUE; // the window never gets WM_ACTIVATE, so it would never render
 	message_loop();
 
 	seqAppEnd.Process(rp_AppEnd);
@@ -757,7 +799,9 @@ void CRenderDevice::FrameMove()
 	Core.dwFrame = dwFrame;
 	renderdoc_poll_captures();
 	dwTimeContinual = TimerMM.GetElapsed_ms() - app_inactive_time;
-	if (psDeviceFlags.test(rsConstantFPS))
+	// LEWD AUTOTEST: fixed 33 ms per frame, so every run reaches the same pose on the same frame and a
+	// frame capture plays back as real-time 30 fps video however slow the capture was
+	if (psDeviceFlags.test(rsConstantFPS) || lewd_autotest())
 	{
 		PROF_EVENT("Constant FPS", PROF_CAT(Debug));
 
@@ -889,6 +933,13 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 	u16 fActive = LOWORD(wParam);
 	BOOL fMinimized = (BOOL)HIWORD(wParam);
 	BOOL bActive = ((fActive != WA_INACTIVE) && (!fMinimized)) ? TRUE : FALSE;
+
+	// LEWD AUTOTEST: always active, never touches the cursor
+	if (lewd_autotest())
+	{
+		Device.b_is_Active = TRUE;
+		return;
+	}
 
 	if (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
 	{

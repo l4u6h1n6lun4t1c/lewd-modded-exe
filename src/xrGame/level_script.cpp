@@ -10,6 +10,7 @@
 #include "../xrEngine/LightAnimLibrary.h"
 #include "level.h"
 #include "actor.h"
+#include "../xrCore/lewd_autotest.h"
 #include "script_game_object.h"
 #include "patrol_path_storage.h"
 #include "xrServer.h"
@@ -2987,6 +2988,18 @@ bool TopInputReceiver()
 	return CurrentGameUI() && CurrentGameUI()->TopInputReceiver();
 }
 
+// LEWD AUTOTEST
+extern ENGINE_API void lewd_autotest_queue_shot(LPCSTR path);
+extern ENGINE_API void lewd_autotest_record(LPCSTR dir);
+extern ENGINE_API u32 lewd_autotest_record_frame();
+static bool lat_enabled() { return lewd_autotest(); }
+static LPCSTR lat_command_line() { return Core.Params; }
+static void lat_shot(LPCSTR path) { if (lewd_autotest()) lewd_autotest_queue_shot(path); }
+static void lat_record_start(LPCSTR dir) { if (lewd_autotest()) lewd_autotest_record(dir); }
+static void lat_record_stop() { if (lewd_autotest()) lewd_autotest_record(""); }
+static u32 lat_record_frame() { return lewd_autotest_record_frame(); }
+static void lat_flush_log() { xrLogger::FlushLog(); }
+
 #pragma optimize("s",on)
 
 extern void open_originals_link();
@@ -3707,5 +3720,17 @@ void CLevel::script_register(lua_State* L)
 		def("update_pda_news_from_uiwindow", &update_pda_news_from_uiwindow),
 
         def("get_actor_alcohol", &GetActorAlcohol)
+	];
+
+	// LEWD AUTOTEST: unattended smoke tests (all no-ops without -lewd_autotest)
+	module(L, "lewd_autotest")
+	[
+		def("enabled", &lat_enabled),
+		def("command_line", &lat_command_line),
+		def("shot", &lat_shot),
+		def("record_start", &lat_record_start),
+		def("record_stop", &lat_record_stop),
+		def("record_frame", &lat_record_frame),
+		def("flush_log", &lat_flush_log)
 	];
 }
