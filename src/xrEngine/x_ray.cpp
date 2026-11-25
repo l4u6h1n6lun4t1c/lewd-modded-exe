@@ -655,10 +655,9 @@ void Startup()
 	ResetStartupMonitor();
 #endif
 
-	// LEWD AUTOTEST: write every log line at once, so a crash still shows the last test step
+	// LEWD AUTOTEST: plain monolith has no immediate log mode; bench scripts call lewd_autotest.flush_log()
 	if (lewd_autotest())
 	{
-		xrLogger::SetImmediateMode(true);
 		Msg("* [LEWD AUTOTEST] test mode on: %s", Core.Params);
 	}
 
