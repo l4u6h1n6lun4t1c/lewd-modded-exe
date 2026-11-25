@@ -11,6 +11,7 @@
 
 #include "dedicated_server_only.h"
 #include "no_single.h"
+#include "../xrCore/lewd_autotest.h"
 #include "../xrNetServer/NET_AuthCheck.h"
 
 #include "xr_input.h"
@@ -608,6 +609,13 @@ void Startup()
 	ResetStartupMonitor();
 #endif
 
+	// LEWD AUTOTEST: write every log line at once, so a crash still shows the last test step
+	if (lewd_autotest())
+	{
+		xrLogger::SetImmediateMode(true);
+		Msg("* [LEWD AUTOTEST] test mode on: %s", Core.Params);
+	}
+
 	// ...command line for auto start
 	{
 		LPCSTR pStartup = strstr(Core.Params, "-start ");
@@ -1052,7 +1060,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		y,
 		splashW,
 		splashH,
-		SWP_SHOWWINDOW
+		lewd_autotest() ? (SWP_HIDEWINDOW | SWP_NOACTIVATE) : SWP_SHOWWINDOW // LEWD AUTOTEST: no splash
 	);
 	
 	UpdateWindow(logoWindow);
