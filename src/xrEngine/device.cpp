@@ -128,10 +128,43 @@ ENGINE_API void lewd_autotest_queue_shot(LPCSTR path)
 		s_lewd_shots.push_back(path);
 }
 
+// times.txt in the record folder: "<frame> <wall ms>" per captured frame, so the video can be cut to the wall
+// clock of game_audio.wav (the game runs a fixed 33 ms per frame, the WAV writer runs in real time)
+static FILE* s_lewd_record_times = nullptr;
+
 ENGINE_API void lewd_autotest_record(LPCSTR dir)
 {
+	if (s_lewd_record_times)
+	{
+		fclose(s_lewd_record_times);
+		s_lewd_record_times = nullptr;
+	}
 	s_lewd_record_dir = dir ? dir : "";
 	s_lewd_record_frame = 0;
+	if (!s_lewd_record_dir.empty())
+	{
+		// the folder may not exist yet (the screenshot code makes it on the first frame): make it now, every level
+		string_path p;
+		xr_strcpy(p, s_lewd_record_dir.c_str());
+		for (char* c = p; *c; ++c)
+		{
+			if ((*c == '\\' || *c == '/') && c > p && *(c - 1) != ':')
+			{
+				const char keep = *c;
+				*c = 0;
+				CreateDirectoryA(p, nullptr);
+				*c = keep;
+			}
+		}
+		CreateDirectoryA(p, nullptr);
+		xr_sprintf(p, "%s\\times.txt", s_lewd_record_dir.c_str());
+		s_lewd_record_times = fopen(p, "w");
+		if (s_lewd_record_times && g_lewd_audio_samples >= 0)
+			fprintf(s_lewd_record_times, "# audio_samples %lld rate %d\n", (long long)g_lewd_audio_samples,
+				lewd_autotest_audio_rate);
+		if (!s_lewd_record_times)
+			Msg("! LEWD AUTOTEST: cannot write %s (video will have no sound)", p);
+	}
 }
 
 ENGINE_API u32 lewd_autotest_record_frame()
@@ -148,6 +181,8 @@ static void lewd_autotest_capture()
 	if (!s_lewd_record_dir.empty())
 	{
 		string_path p;
+		if (s_lewd_record_times)
+			fprintf(s_lewd_record_times, "%u %.3f\n", s_lewd_record_frame, lewd_autotest_wall_ms());
 		xr_sprintf(p, "%s\\%06u.jpg", s_lewd_record_dir.c_str(), s_lewd_record_frame++);
 		::Render->Screenshot(IRender_interface::SM_NORMAL, p);
 	}
@@ -769,7 +804,9 @@ void CRenderDevice::Run()
 
 	// Start extra threads
 	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
-	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
+	// LEWD AUTOTEST: no Discord presence; its thread teardown is the lead for the heap corruption at quit (2026-10-11)
+	if (!lewd_autotest())
+		thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
 
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
@@ -804,6 +841,25 @@ void CRenderDevice::FrameMove()
 	if (psDeviceFlags.test(rsConstantFPS) || lewd_autotest())
 	{
 		PROF_EVENT("Constant FPS", PROF_CAT(Debug));
+
+		// LEWD AUTOTEST: never run faster than real time. Sound plays on the wall clock; with game time racing
+		// ahead a 7.9 s reload took 6 s of real time and its sound drifted ~1-2 s behind the picture. Frames that
+		// take longer than 33 ms still fall behind (nothing to do there), but on a normal frame the clocks agree.
+		if (lewd_autotest())
+		{
+			static double s_next = 0.0;
+			double now = lewd_autotest_wall_ms();
+			if (s_next > now && s_next - now < 200.0)
+			{
+				const double left = s_next - now;
+				if (left > 2.0)
+					Sleep(DWORD(left - 1.5));
+				while (lewd_autotest_wall_ms() < s_next)
+					;
+				now = s_next;
+			}
+			s_next = now + 33.0;
+		}
 
 		// 20ms = 50fps
 		//fTimeDelta = 0.020f;
