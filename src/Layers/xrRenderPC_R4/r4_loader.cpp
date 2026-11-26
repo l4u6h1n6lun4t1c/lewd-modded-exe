@@ -3,6 +3,7 @@
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
 #include "../xrRender/FTreeVisual.h"     // LEWD B10 level shader names
+#include "../xrRender/FLOD.h"            // LEWD lewd_hide_visuals
 #include "../../xrEngine/fmesh.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrEngine/x_ray.h"
@@ -493,4 +494,35 @@ u32 CRender::lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u3
 u32 CRender::lewd_hide_occluders(const Fobb& box)
 {
 	return HOM.lewd_hide_box(box);
+}
+
+// LEWD: trees and MU objects (wrecks) are instances that share one mesh range in level.geom, so hiding their index
+// range would hide every copy. Instead the instance visual gets a flag its Render() checks. A LOD visual whose
+// children are all gone stops drawing its far billboard too.
+u32 CRender::lewd_hide_visuals(const u32* ids, u32 n)
+{
+	u32 hidden = 0;
+	for (u32 i = 0; i < n; i++)
+	{
+		if (ids[i] >= Visuals.size() || !Visuals[ids[i]]) continue;
+		dxRender_Visual* V = Visuals[ids[i]];
+		if (V->Type != MT_TREE_ST && V->Type != MT_TREE_PM) continue;
+		FTreeVisual* T = (FTreeVisual*)V;
+		if (!T->lewd_gone) { T->lewd_gone = true; hidden++; }
+	}
+	if (!hidden) return 0;
+	for (dxRender_Visual* V : Visuals)
+	{
+		if (!V || V->Type != MT_LOD) continue;
+		FLOD* L = (FLOD*)V;
+		if (L->lewd_gone || L->children.empty()) continue;
+		bool all = true;
+		for (auto C0 : L->children)
+		{
+			dxRender_Visual* C = (dxRender_Visual*)C0;
+			if (!C || (C->Type != MT_TREE_ST && C->Type != MT_TREE_PM) || !((FTreeVisual*)C)->lewd_gone) { all = false; break; }
+		}
+		if (all) L->lewd_gone = true;
+	}
+	return hidden;
 }

@@ -1054,6 +1054,7 @@ void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 	case MT_LOD:
 		{
 			FLOD* pV = (FLOD*)pVisual;
+			if (pV->lewd_gone) return;     // LEWD: every instance under this LOD was destroyed (lewd_hide_visuals)
 			float D;
 			float ssa = CalcSSA(D, pV->vis.sphere.P, pV);
 			ssa *= pV->lod_factor;
@@ -1325,6 +1326,7 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 	case MT_LOD:
 		{
 			FLOD* pV = (FLOD*)pVisual;
+			if (pV->lewd_gone) return;     // LEWD: every instance under this LOD was destroyed (lewd_hide_visuals)
 			float D;
 			float ssa = CalcSSA(D, pV->vis.sphere.P, pV);
 			ssa *= pV->lod_factor;

@@ -425,6 +425,8 @@ public:
 	virtual u32 lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n) { return 0; }
 	// LEWD: occluders (level.hom) whose centre lies inside the box stop occluding
 	virtual u32 lewd_hide_occluders(const Fobb& box) { return 0; }
+	// LEWD: never draw these level visuals again (shared-mesh instances: trees, MU wrecks), by level visual index
+	virtual u32 lewd_hide_visuals(const u32* ids, u32 n) { return 0; }
 	virtual void RenderToTarget(RRT target) = 0;
 
 	// GPU timeline scope around a pass drawn from outside the renderer

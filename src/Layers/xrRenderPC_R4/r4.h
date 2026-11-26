@@ -240,6 +240,7 @@ public:
 	// LEWD destructible level geometry (see IRender_interface)
 	virtual u32 lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n);
 	virtual u32 lewd_hide_occluders(const Fobb& box);
+	virtual u32 lewd_hide_visuals(const u32* ids, u32 n);
 	FSlideWindowItem* getSWI(int id);
 	IRender_Portal* getPortal(int id);
 	IRender_Sector* getSectorActive();

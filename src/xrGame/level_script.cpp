@@ -683,7 +683,8 @@ bool patrol_path_exists(LPCSTR patrol_path)
 // ---------------------------------------------------------------------------------------------------------------
 // LEWD destructible level geometry. A mod ships levels\<level>\level.lewd_hide next to the untouched level files:
 //   "LWHS" u32 version(1) u32 groups, per group: Fobb box (9f rotate, 3f translate, 3f halfsize),
-//   u32 runs, runs x {u32 alt, u32 ib, u32 first index, u32 triangles}, u32 cform tris, cform triangle ids.
+//   u32 runs, runs x {u32 alt, u32 ib, u32 first index, u32 triangles}, u32 cform tris, cform triangle ids,
+//   version 2 adds: u32 visuals, level visual indices (instances that share a mesh: trees, MU wrecks).
 // level.lewd_static_hide(group) hides that group's level triangles (render main + fast geometry, collision,
 // occluders) for the rest of the session; the script re-applies its list after a load. Returns triangles hidden
 // (render) or -1 when the level has no such file / the group is out of range / already hidden.
@@ -692,6 +693,7 @@ struct lewd_hide_group
 	Fobb box;
 	xr_vector<u32> runs;     // 4 u32 per run
 	xr_vector<u32> cform;
+	xr_vector<u32> vis;      // v2
 	bool done;
 };
 static shared_str lewd_hide_level;
@@ -713,7 +715,7 @@ static void lewd_hide_load()
 	IReader* F = FS.r_open(fn);
 	if (!F) return;
 	u32 magic = F->r_u32(), ver = F->r_u32(), n = F->r_u32();
-	if (magic != 0x5348574C /*LWHS*/ || ver != 1)
+	if (magic != 0x5348574C /*LWHS*/ || ver < 1 || ver > 2)
 	{
 		Msg("! [LEWD] level.lewd_hide: bad header");
 		FS.r_close(F);
@@ -732,6 +734,12 @@ static void lewd_hide_load()
 		u32 c = F->r_u32();
 		G.cform.resize(c);
 		if (c) F->r(&G.cform[0], c * 4);
+		if (ver >= 2)
+		{
+			u32 v = F->r_u32();
+			G.vis.resize(v);
+			if (v) F->r(&G.vis[0], v * 4);
+		}
 		G.done = false;
 	}
 	FS.r_close(F);
@@ -778,6 +786,9 @@ int lewd_static_hide(int g)
 	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
 	for (u32 id : G.cform)
 		CDB::lewd_hide_tri(tris, (u32)tcount, id);
+	// instances (trees, MU wrecks)
+	if (!G.vis.empty())
+		hidden += ::Render->lewd_hide_visuals(&G.vis[0], (u32)G.vis.size());
 	// occluders
 	::Render->lewd_hide_occluders(G.box);
 	return (int)hidden;
