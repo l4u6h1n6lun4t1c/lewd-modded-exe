@@ -74,6 +74,7 @@ namespace CDB
 	}
 	XRCDB_API bool lewd_hide_tri(const TRI* base, u32 count, u32 id);  // false: no free slot / out of range
 	XRCDB_API void lewd_hidden_reset();                                 // level change: forget everything
+	XRCDB_API bool lewd_unhide_tri(const TRI* base, u32 count, u32 id); // LEWD regrow: the triangle collides again
 
 	// Build callback
 	typedef void __stdcall build_callback(Fvector* V, int Vcnt, TRI* T, int Tcnt, void* params);
