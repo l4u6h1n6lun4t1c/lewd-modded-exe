@@ -526,3 +526,75 @@ u32 CRender::lewd_hide_visuals(const u32* ids, u32 n)
 	}
 	return hidden;
 }
+
+// LEWD regrow: the original indices of the runs come back from the level file (no CPU copy is kept after load)
+u32 CRender::lewd_unhide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n)
+{
+	xr_vector<ID3DIndexBuffer*>& _IB = alt ? xIB : nIB;
+	if (ib >= _IB.size() || !_IB[ib] || !offsets || !counts || !n) return 0;
+	CStreamReader* geom = FS.rs_open("$level$", alt ? "level.geomx" : "level.geom");
+	if (!geom) return 0;
+	u32 restored = 0;
+	CStreamReader* fs = geom->open_chunk(fsL_IB);
+	if (fs)
+	{
+		u32 count = fs->r_u32();
+		for (u32 i = 0; i < count && i < ib; i++)
+		{
+			u32 c = fs->r_u32();
+			fs->advance((int)(c * 2));
+		}
+		u32 icount = fs->r_u32();
+		u32 base = fs->tell();
+		u32 most = 0;
+		for (u32 i = 0; i < n; i++) most = _max(most, counts[i] * 3);
+		u16* buf = most ? xr_alloc<u16>(most) : 0;
+		for (u32 i = 0; buf && i < n; i++)
+		{
+			u32 idx = counts[i] * 3;
+			if (!idx || offsets[i] + idx > icount) continue;
+			fs->seek((int)(base + offsets[i] * 2));
+			fs->r(buf, idx * 2);
+			D3D11_BOX b;
+			b.left = offsets[i] * 2; b.right = (offsets[i] + idx) * 2;
+			b.top = 0; b.bottom = 1; b.front = 0; b.back = 1;
+			HW.pContext->UpdateSubresource(_IB[ib], 0, &b, buf, 0, 0);
+			restored += counts[i];
+		}
+		if (buf) xr_free(buf);
+		fs->close();
+	}
+	FS.r_close(geom);
+	return restored;
+}
+
+u32 CRender::lewd_unhide_occluders(const Fobb& box)
+{
+	return HOM.lewd_unhide_box(box);
+}
+
+u32 CRender::lewd_unhide_visuals(const u32* ids, u32 n)
+{
+	u32 back = 0;
+	for (u32 i = 0; i < n; i++)
+	{
+		if (ids[i] >= Visuals.size() || !Visuals[ids[i]]) continue;
+		dxRender_Visual* V = Visuals[ids[i]];
+		if (V->Type != MT_TREE_ST && V->Type != MT_TREE_PM) continue;
+		FTreeVisual* T = (FTreeVisual*)V;
+		if (T->lewd_gone) { T->lewd_gone = false; back++; }
+	}
+	if (!back) return 0;
+	for (dxRender_Visual* V : Visuals)          // a LOD with a child back draws again
+	{
+		if (!V || V->Type != MT_LOD) continue;
+		FLOD* L = (FLOD*)V;
+		if (!L->lewd_gone) continue;
+		for (auto C0 : L->children)
+		{
+			dxRender_Visual* C = (dxRender_Visual*)C0;
+			if (C && (C->Type == MT_TREE_ST || C->Type == MT_TREE_PM) && !((FTreeVisual*)C)->lewd_gone) { L->lewd_gone = false; break; }
+		}
+	}
+	return back;
+}

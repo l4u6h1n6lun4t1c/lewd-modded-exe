@@ -246,6 +246,18 @@ namespace CDB
 		return true;
 	}
 
+	bool lewd_unhide_tri(const TRI* base, u32 count, u32 id)
+	{
+		if (!base || id >= count) return false;
+		for (int i = 0; i < 2; i++)
+			if (lewd_hidden_base[i] == base && lewd_hidden_bits[i] && id < lewd_hidden_count[i])
+			{
+				lewd_hidden_bits[i][id] = 0;
+				return true;
+			}
+		return false;
+	}
+
 	void lewd_hidden_reset()
 	{
 		for (int i = 0; i < 2; i++)

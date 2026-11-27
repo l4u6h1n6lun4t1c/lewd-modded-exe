@@ -41,7 +41,8 @@ public:
 
 	void Disable();
 	void Enable();
-	u32 lewd_hide_box(const Fobb& box);    // LEWD: occluders with their centre in the box stop occluding
+	u32 lewd_hide_box(const Fobb& box);
+	u32 lewd_unhide_box(const Fobb& box);  // LEWD regrow: occluders in the box occlude again    // LEWD: occluders with their centre in the box stop occluding
 
 	void __stdcall MT_RENDER();
 	ICF void MT_SYNC()

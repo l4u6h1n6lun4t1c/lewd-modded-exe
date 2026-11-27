@@ -755,6 +755,37 @@ void burn_area_add(Fvector pos, float radius)
 void burn_area_clear() { g_burn_circles.clear(); }
 int burn_area_count() { return (int)g_burn_circles.size(); }
 
+// LEWD regrow (owner 2026-11-27: trees grow back after N days / on level change): undo lewd_static_hide(group).
+// Returns render triangles restored, -1 when the group is not hidden / out of range.
+int lewd_static_unhide(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || !lewd_hide_groups[g].done) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.done = false;
+	u32 back = 0;
+	for (u32 i = 0; i < G.runs.size();)
+	{
+		u32 alt = G.runs[i], ib = G.runs[i + 1];
+		xr_vector<u32> offs, cnts;
+		while (i < G.runs.size() && G.runs[i] == alt && G.runs[i + 1] == ib)
+		{
+			offs.push_back(G.runs[i + 2]); cnts.push_back(G.runs[i + 3]);
+			i += 4;
+		}
+		u32 r = ::Render->lewd_unhide_static_tris(alt, ib, &offs[0], &cnts[0], (u32)offs.size());
+		if (!alt) back += r;
+	}
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_unhide_tri(tris, (u32)tcount, id);
+	if (!G.vis.empty())
+		back += ::Render->lewd_unhide_visuals(&G.vis[0], (u32)G.vis.size());
+	::Render->lewd_unhide_occluders(G.box);
+	return (int)back;
+}
+
 int lewd_static_groups()
 {
 	lewd_hide_load();
@@ -3251,6 +3282,7 @@ void CLevel::script_register(lua_State* L)
 	module(L, "level")
 		[
 			def("lewd_static_hide", &lewd_static_hide),      // LEWD destructible level geometry
+			def("lewd_static_unhide", &lewd_static_unhide),
 			def("lewd_static_groups", &lewd_static_groups),
 			def("burn_area_add", &burn_area_add),            // LEWD B10
 			def("burn_area_clear", &burn_area_clear),
