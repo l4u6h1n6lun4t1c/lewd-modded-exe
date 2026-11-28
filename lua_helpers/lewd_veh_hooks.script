@@ -210,3 +210,19 @@ function car_drive(obj, t, s, b)
 	if not (car and has_method(car, "SetDriveInput")) then return false end
 	return car:SetDriveInput(t or 0, s or 0, b or 0)
 end
+
+----------------------------------------------------------------------------------------------
+-- B1+ ignore_light: obj ignores dynamic shells lighter than kg (0 = off). Level geometry,
+-- actor/NPCs and heavier shells stay solid. Works on chunks from their first physics step.
+----------------------------------------------------------------------------------------------
+function has_ignore_light(obj)
+	if features().ignore_light then return true end
+	return obj ~= nil and has_method(shell_of(obj), "set_ignore_light")
+end
+
+function ignore_light(obj, kg)
+	local sh = shell_of(obj)
+	if not (sh and has_method(sh, "set_ignore_light")) then return false end
+	sh:set_ignore_light(kg or 0)
+	return true
+end
