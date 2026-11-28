@@ -814,6 +814,19 @@ public:
     void reset_contact_callback_stats();
 
 /*----------------------------------------------------------------------------------------------------
+    LEWD B13: script drive input for driverless (NPC / scripted) cars
+----------------------------------------------------------------------------------------------------*/
+private:
+    float m_lewd_drive_t, m_lewd_drive_s, m_lewd_drive_b;
+    int m_lewd_drive_dir;          // -1 reverse, 0 neutral, 1 forward (what the drive train is set to)
+    bool m_lewd_drive_braking;
+    bool m_lewd_drive_active;
+    bool m_lewd_drive_processing;  // holds a processing_activate() so UpdateCL/physics updates keep running
+    void LewdDriveClear();
+public:
+    bool SetDriveInput(float throttle, float steer, float brake);
+
+/*----------------------------------------------------------------------------------------------------
     CCarDrone
 ----------------------------------------------------------------------------------------------------*/
 private:
