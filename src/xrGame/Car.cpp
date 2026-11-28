@@ -120,6 +120,11 @@ CCar::CCar()
 	m_lewd_contact_max = 8;
 	m_lewd_contact_processing = false;
 	ZeroMemory(&m_lewd_contact_stats, sizeof(m_lewd_contact_stats));
+	m_lewd_drive_t = m_lewd_drive_s = m_lewd_drive_b = 0.f;
+	m_lewd_drive_dir = 0;
+	m_lewd_drive_braking = false;
+	m_lewd_drive_active = false;
+	m_lewd_drive_processing = false;
 
 	m_remote_control = false;
 
@@ -377,6 +382,12 @@ void CCar::net_Destroy()
 		processing_deactivate();
 		m_lewd_contact_processing = false;
 	}
+	if (m_lewd_drive_processing)
+	{
+		processing_deactivate();
+		m_lewd_drive_processing = false;
+	}
+	m_lewd_drive_active = false;
 #endif
 #ifdef DEBUG
 	DBgClearPlots();
@@ -609,6 +620,8 @@ void CCar::UpdateCL()
 #ifdef CAR_NEW
 	if (!m_lewd_contacts.empty())
 		LewdContactDispatch();
+	if (m_lewd_drive_active && Owner())
+		LewdDriveClear(); // an actor took the car: script drive input gives way
 #endif
 	if (Owner()) return;
 	//	UpdateEx			(g_fov);
@@ -2689,5 +2702,105 @@ void CCar::LewdContactDispatch()
 		if (getDestroy() || !m_lewd_contact_enabled)
 			break;
 	}
+}
+#endif
+
+#ifdef CAR_NEW
+/*----------------------------------------------------------------------------------------------------
+    LEWD B13: script drive input (driverless cars: NPC drivers, scripted convoys)
+    Reuses the player paths: DriveForward / DriveBack / NeutralDrive for the drive train and gears
+    (auto gearbox runs in UpdatePower as for the player), SetThrottle for the torque share,
+    SWheelBreak::Break for a proportional brake, SetSteer for the steering wheels.
+----------------------------------------------------------------------------------------------------*/
+void CCar::LewdDriveClear()
+{
+	if (m_lewd_drive_braking)
+	{
+		xr_vector<SWheelBreak>::iterator i = m_breaking_wheels.begin(), e = m_breaking_wheels.end();
+		for (; i != e; ++i) i->Neutral();
+		m_lewd_drive_braking = false;
+	}
+	if (m_lewd_drive_dir != 0)
+	{
+		Unclutch();
+		NeutralDrive();
+		m_lewd_drive_dir = 0;
+	}
+	if (m_pPhysicsShell && !Owner())
+		SteerIdle();
+	SetThrottle(1.f);
+	m_lewd_drive_t = m_lewd_drive_s = m_lewd_drive_b = 0.f;
+	m_lewd_drive_active = false;
+	if (m_lewd_drive_processing)
+	{
+		processing_deactivate();
+		m_lewd_drive_processing = false;
+	}
+}
+
+bool CCar::SetDriveInput(float throttle, float steer, float brake)
+{
+	if (Owner() || !m_pPhysicsShell || b_exploded)
+		return false; // an actor drives it (or the car is not usable): no-op
+	if (!_valid(throttle)) throttle = 0.f;
+	if (!_valid(steer)) steer = 0.f;
+	if (!_valid(brake)) brake = 0.f;
+	clamp(throttle, -1.f, 1.f);
+	clamp(steer, -1.f, 1.f);
+	clamp(brake, 0.f, 1.f);
+
+	const float eps = 0.01f;
+	const bool any = _abs(throttle) > eps || _abs(steer) > eps || brake > eps;
+	if (!any)
+	{
+		if (m_lewd_drive_active) LewdDriveClear();
+		return true;
+	}
+
+	if (!m_lewd_drive_processing)
+	{
+		processing_activate();
+		m_lewd_drive_processing = true;
+	}
+	m_lewd_drive_active = true;
+	m_lewd_drive_t = throttle;
+	m_lewd_drive_s = steer;
+	m_lewd_drive_b = brake;
+	m_pPhysicsShell->Enable();
+
+	// drive train: forward / reverse / neutral by the throttle sign, torque share by |throttle|
+	const int dir = throttle > eps ? 1 : (throttle < -eps ? -1 : 0);
+	if (dir != 0 && !b_engine_on)
+		StartEngine();
+	SetThrottle(_abs(throttle));
+	if (dir != m_lewd_drive_dir || (dir != 0 && e_state_drive != drive))
+	{
+		if (dir > 0) DriveForward();
+		else if (dir < 0) DriveBack();
+		else
+		{
+			Unclutch();
+			NeutralDrive();
+		}
+		m_lewd_drive_dir = dir;
+	}
+
+	// brake: proportional on the breaking wheels, released (and the drive re-applied) at 0
+	if (brake > eps)
+	{
+		xr_vector<SWheelBreak>::iterator i = m_breaking_wheels.begin(), e = m_breaking_wheels.end();
+		for (; i != e; ++i) i->Break(brake);
+		m_lewd_drive_braking = true;
+	}
+	else if (m_lewd_drive_braking)
+	{
+		xr_vector<SWheelBreak>::iterator i = m_breaking_wheels.begin(), e = m_breaking_wheels.end();
+		for (; i != e; ++i) i->Neutral();
+		m_lewd_drive_braking = false;
+		if (e_state_drive == drive) Drive();
+	}
+
+	SetSteer(steer);
+	return true;
 }
 #endif
