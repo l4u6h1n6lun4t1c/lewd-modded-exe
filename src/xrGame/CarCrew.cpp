@@ -1,0 +1,527 @@
+// LEWD vehicle crew: NPCs sitting on CCar seat bones.
+//
+// Same idea as the NPC stationary-MG path (CAI_Stalker::attach_Holder + CWeaponStatMgun::UpdateEx): the
+// stalker's m_holder points at the car, so the stalker's own animation / sight / vision code already
+// stays out of the way (see the HOLDERCUSTOM_NEW branches). The car keeps its own crew list, separate
+// from Owner(), so the player can drive while NPCs sit in the other seats.
+//
+// Per frame (end of CCar::VisualUpdate, after the shell transform and the bones are current):
+//   NPC XFORM = car XFORM * seat bone * seat offset, character controller parked there with no
+//   collision and no gravity (the capsule would push the hull), seat idle anims played.
+// Hidden seat: visual off, not collideable (bullets / explosions pass), not visible for AI.
+// Death in the seat: the body is not moved, the ragdoll starts from the seated pose and takes the car's
+// velocity at the seat. Optional "seatbelt": the pelvis is pulled to the seat point by a damped spring
+// until the force it needs passes break_force (N).
+// Hidden crew that die are put at their exit point and shown, so the body and loot can be reached.
+// Car destroyed (CarExplode): every crew member is killed, credited to the car's killer / last hitter.
+
+#include "stdafx.h"
+#include "Car.h"
+#include "../Include/xrRender/Kinematics.h"
+#include "../Include/xrRender/KinematicsAnimated.h"
+#include "../xrphysics/PhysicsShell.h"
+#include "level.h"
+#include "script_game_object.h"
+#include "CharacterPhysicsSupport.h"
+#include "PHMovementControl.h"
+#include "stalker_animation_manager.h"
+#include "stalker_movement_manager_smart_cover.h"
+#include "ai/stalker/ai_stalker.h"
+
+static const u32 crew_belt_max_time = 120000; // ms a seatbelt holds at most
+static const float crew_belt_omega = 9.f; // spring stiffness (rad/s)
+static const float crew_belt_zeta = 0.8f; // damping ratio
+
+static CAI_Stalker* crew_stalker(CScriptGameObject* npc)
+{
+	return npc ? smart_cast<CAI_Stalker*>(&npc->object()) : nullptr;
+}
+
+static CAI_Stalker* crew_stalker_by_id(u16 id)
+{
+	CObject* o = Level().Objects.net_Find(id);
+	return o ? smart_cast<CAI_Stalker*>(o) : nullptr;
+}
+
+CCar::SCrewSeat* CCar::crew_find(u16 npc_id)
+{
+	for (SCrewSeat& s : m_crew)
+		if (s.npc_id == npc_id)
+			return &s;
+	return nullptr;
+}
+
+void CCar::crew_processing_check()
+{
+	const bool need = !m_crew.empty() || !m_crew_belts.empty();
+	if (need && !m_crew_processing)
+	{
+		processing_activate();
+		m_crew_processing = true;
+	}
+	else if (!need && m_crew_processing)
+	{
+		processing_deactivate();
+		m_crew_processing = false;
+	}
+}
+
+void CCar::crew_seat_world(const SCrewSeat& s, Fmatrix& out)
+{
+	IKinematics* K = smart_cast<IKinematics*>(Visual());
+	Fmatrix off;
+	off.setHPB(s.off_hpb.x, s.off_hpb.y, s.off_hpb.z);
+	off.translate_over(s.off_pos);
+	Fmatrix seat;
+	if (K && s.bone != BI_NONE)
+		seat.mul_43(K->LL_GetTransform(s.bone), off);
+	else
+		seat.set(off);
+	out.mul_43(XFORM(), seat);
+}
+
+Fvector CCar::crew_point_vel(const Fvector& world_point)
+{
+	Fvector v;
+	v.set(0.f, 0.f, 0.f);
+	CPhysicsShell* P = PPhysicsShell();
+	if (P && P->isActive())
+	{
+		CPhysicsElement* E = P->get_ElementByStoreOrder(0);
+		if (E)
+			E->GetPointVel(v, world_point);
+	}
+	return v;
+}
+
+Fvector CCar::crew_default_exit(const SCrewSeat& s)
+{
+	// 1.8 m out to the side the seat is on (left seats out left, right seats out right), seat height
+	Fmatrix W;
+	crew_seat_world(s, W);
+	Fvector local;
+	Fmatrix inv;
+	inv.invert(XFORM());
+	inv.transform_tiny(local, W.c);
+	Fvector side = XFORM().i;
+	side.y = 0.f;
+	if (side.square_magnitude() < EPS)
+		side.set(1.f, 0.f, 0.f);
+	side.normalize();
+	if (local.x < 0.f)
+		side.invert();
+	Fvector p;
+	p.mad(W.c, side, 1.8f);
+	return p;
+}
+
+void CCar::crew_apply_hidden(SCrewSeat& s, CAI_Stalker* npc, bool hide)
+{
+	if (hide == s.hidden_applied)
+		return;
+	if (hide)
+	{
+		s.was_visible_for_ai = !!(npc->spatial.type & STYPE_VISIBLEFORAI);
+		npc->setVisible(FALSE);
+		npc->setEnabled(FALSE); // not collideable: bullets and blast rays pass
+		npc->spatial.type &= ~STYPE_VISIBLEFORAI;
+	}
+	else
+	{
+		npc->setVisible(TRUE);
+		npc->setEnabled(TRUE);
+		if (s.was_visible_for_ai)
+			npc->spatial.type |= STYPE_VISIBLEFORAI;
+	}
+	s.hidden_applied = hide;
+}
+
+void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
+{
+	Fmatrix W;
+	crew_seat_world(s, W);
+	npc->XFORM().set(W);
+
+	CCharacterPhysicsSupport* cps = npc->character_physics_support();
+	if (cps && cps->movement())
+	{
+		CPHMovementControl* mvm = cps->movement();
+		mvm->SetPosition(W.c);
+		mvm->SetVelocity(Fvector().set(0.f, 0.f, 0.f));
+	}
+}
+
+void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc)
+{
+	IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!A)
+		return;
+
+	if (npc->animation_movement_controlled())
+		npc->destroy_anim_mov_ctrl();
+
+	if (s.anim_body.size())
+	{
+		MotionID mid = A->ID_Cycle_Safe(s.anim_body);
+		if (mid.valid() && mid.idx != npc->animation().torso().animation().idx)
+		{
+			A->PlayCycle(mid);
+			npc->animation().torso().animation(mid);
+			npc->CStepManager::on_animation_start(MotionID(), nullptr);
+		}
+	}
+	if (s.anim_legs.size())
+	{
+		MotionID mid = A->ID_Cycle_Safe(s.anim_legs);
+		if (mid.valid() && mid.idx != npc->animation().legs().animation().idx)
+		{
+			A->PlayCycle(mid);
+			npc->animation().legs().animation(mid);
+			npc->CStepManager::on_animation_start(MotionID(), nullptr);
+		}
+	}
+	npc->movement().set_desired_direction(0);
+}
+
+void CCar::crew_update()
+{
+	if (m_crew.empty() && m_crew_belts.empty())
+		return;
+
+	for (u32 i = 0; i < m_crew.size();)
+	{
+		SCrewSeat& s = m_crew[i];
+		CAI_Stalker* npc = crew_stalker_by_id(s.npc_id);
+		if (!npc || npc->Holder() != this)
+		{
+			// object gone without a detach (should not happen): drop the entry
+			m_crew.erase(m_crew.begin() + i);
+			continue;
+		}
+		if (npc->g_Alive())
+		{
+			crew_apply_hidden(s, npc, s.hidden);
+			crew_place(s, npc);
+			crew_animate(s, npc);
+		}
+		++i;
+	}
+
+	crew_belts_update();
+	crew_processing_check();
+}
+
+void CCar::crew_belts_update()
+{
+	for (u32 i = 0; i < m_crew_belts.size();)
+	{
+		SCrewBelt& b = m_crew_belts[i];
+		bool drop = Device.dwTimeGlobal > b.until;
+		CAI_Stalker* npc = drop ? nullptr : crew_stalker_by_id(b.npc_id);
+		if (!drop && !npc)
+			drop = true;
+		CPhysicsShell* body = npc ? npc->PPhysicsShell() : nullptr;
+		if (!drop && body && body->isActive())
+		{
+			CPhysicsElement* pel = body->get_Element("bip01_pelvis");
+			if (!pel)
+				pel = body->get_ElementByStoreOrder(0);
+			if (pel)
+			{
+				SCrewSeat tmp;
+				tmp.bone = b.bone;
+				tmp.off_pos = b.off_pos;
+				tmp.off_hpb.set(0.f, 0.f, 0.f);
+				Fmatrix W;
+				crew_seat_world(tmp, W);
+
+				Fvector pos = pel->mass_Center();
+				Fvector v_el, v_car;
+				pel->GetPointVel(v_el, pos);
+				v_car = crew_point_vel(W.c);
+
+				Fvector d, dv, a;
+				d.sub(W.c, pos);
+				dv.sub(v_car, v_el);
+				a.mul(d, crew_belt_omega * crew_belt_omega);
+				a.mad(dv, 2.f * crew_belt_zeta * crew_belt_omega);
+				Fvector F;
+				F.mul(a, body->getMass());
+				if (F.magnitude() > b.break_force || d.magnitude() > 1.5f)
+					drop = true;
+				else
+					pel->applyForce(F.x, F.y, F.z);
+			}
+		}
+		if (drop)
+		{
+			m_crew_belts.erase(m_crew_belts.begin() + i);
+			continue;
+		}
+		++i;
+	}
+}
+
+bool CCar::crew_attach(CScriptGameObject* npc_obj, LPCSTR seat_bone, LPCSTR anim_body, LPCSTR anim_legs, bool hidden)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	if (!npc || !npc->g_Alive() || npc->Holder())
+		return false;
+	if (CPHDestroyable::Destroyed() || b_exploded || !g_Alive())
+		return false;
+	if (crew_find(npc->ID()))
+		return false;
+
+	IKinematics* K = smart_cast<IKinematics*>(Visual());
+	u16 bone = BI_NONE;
+	if (K && seat_bone && *seat_bone)
+	{
+		bone = K->LL_BoneID(seat_bone);
+		if (bone == BI_NONE)
+		{
+			Msg("! [LEWD crew] %s: no seat bone '%s'", cName().c_str(), seat_bone);
+			return false;
+		}
+	}
+
+	SCrewSeat s;
+	s.npc_id = npc->ID();
+	s.bone = bone;
+	s.bone_name = seat_bone ? seat_bone : "";
+	s.off_pos.set(0.f, 0.f, 0.f);
+	s.off_hpb.set(0.f, 0.f, 0.f);
+	s.anim_body = anim_body ? anim_body : "";
+	s.anim_legs = anim_legs ? anim_legs : "";
+	s.hidden = hidden;
+	s.hidden_applied = false;
+	s.was_visible_for_ai = true;
+	s.exit_set = false;
+	s.exit_pos.set(0.f, 0.f, 0.f);
+	s.dying = false;
+	s.belt_force = 0.f;
+
+	if (!npc->attach_Crew(this))
+		return false;
+
+	m_crew.push_back(s);
+	SCrewSeat& ns = m_crew.back();
+
+	// the capsule stays parked on the seat: no collision with the hull, no gravity
+	CCharacterPhysicsSupport* cps = npc->character_physics_support();
+	if (cps && cps->movement())
+	{
+		cps->movement()->CollisionEnable(FALSE);
+		cps->movement()->SetApplyGravity(FALSE);
+	}
+	crew_apply_hidden(ns, npc, ns.hidden);
+	crew_place(ns, npc);
+	crew_animate(ns, npc);
+	crew_processing_check();
+	return true;
+}
+
+bool CCar::crew_detach(CScriptGameObject* npc_obj, const Fvector& exit_pos)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->exit_set = true;
+	s->exit_pos = exit_pos;
+	npc->detach_Holder(); // -> crew_on_npc_detach
+	return true;
+}
+
+bool CCar::crew_detach_default(CScriptGameObject* npc_obj)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	if (!npc || !crew_find(npc->ID()))
+		return false;
+	npc->detach_Holder();
+	return true;
+}
+
+bool CCar::crew_set_offset(CScriptGameObject* npc_obj, const Fvector& pos, const Fvector& hpb_deg)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->off_pos = pos;
+	s->off_hpb.set(deg2rad(hpb_deg.x), deg2rad(hpb_deg.y), deg2rad(hpb_deg.z));
+	if (npc->g_Alive())
+		crew_place(*s, npc);
+	return true;
+}
+
+bool CCar::crew_set_hidden(CScriptGameObject* npc_obj, bool hidden)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->hidden = hidden;
+	if (npc->g_Alive())
+		crew_apply_hidden(*s, npc, hidden);
+	return true;
+}
+
+bool CCar::crew_set_anims(CScriptGameObject* npc_obj, LPCSTR anim_body, LPCSTR anim_legs)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->anim_body = anim_body ? anim_body : "";
+	s->anim_legs = anim_legs ? anim_legs : "";
+	if (npc->g_Alive())
+		crew_animate(*s, npc);
+	return true;
+}
+
+bool CCar::crew_seatbelt(CScriptGameObject* npc_obj, float break_force)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->belt_force = break_force > 0.f ? break_force : 0.f;
+	return true;
+}
+
+bool CCar::crew_has(CScriptGameObject* npc_obj)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	return npc && crew_find(npc->ID());
+}
+
+void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
+{
+	SCrewSeat* s = crew_find(npc->ID());
+	if (!s)
+		return;
+	if (s->hidden)
+	{
+		// hidden crew: the body comes out at the exit point (a ragdoll inside the hull would fight it)
+		Fvector p = s->exit_set ? s->exit_pos : crew_default_exit(*s);
+		crew_apply_hidden(*s, npc, false);
+		Fmatrix M;
+		M.setHPB(npc->XFORM().k.getH(), 0.f, 0.f);
+		M.translate_over(p);
+		npc->XFORM().set(M);
+		CCharacterPhysicsSupport* cps = npc->character_physics_support();
+		if (cps && cps->movement())
+			cps->movement()->SetPosition(p);
+	}
+	else
+	{
+		// final seat transform for the ragdoll
+		crew_place(*s, npc);
+	}
+}
+
+void CCar::crew_on_npc_detach(CAI_Stalker* npc)
+{
+	SCrewSeat* sp = crew_find(npc->ID());
+	if (!sp)
+		return;
+	SCrewSeat s = *sp;
+	m_crew.erase(m_crew.begin() + (sp - &m_crew.front()));
+
+	CCharacterPhysicsSupport* cps = npc->character_physics_support();
+	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
+
+	if (!npc->g_Alive())
+	{
+		// dead in the seat: body stays, ragdoll moves on with the car
+		Fmatrix W;
+		crew_seat_world(s, W);
+		CPhysicsShell* body = npc->PPhysicsShell();
+		if (body && body->isActive() && !s.hidden)
+			body->set_LinearVel(crew_point_vel(W.c));
+		if (!s.hidden && s.belt_force > 0.f && !b_exploded)
+		{
+			SCrewBelt b;
+			b.npc_id = s.npc_id;
+			b.bone = s.bone;
+			b.off_pos = s.off_pos;
+			b.break_force = s.belt_force;
+			b.until = Device.dwTimeGlobal + crew_belt_max_time;
+			m_crew_belts.push_back(b);
+		}
+		crew_processing_check();
+		return;
+	}
+
+	crew_apply_hidden(s, npc, false);
+
+	if (!s.dying)
+	{
+		Fvector p = s.exit_set ? s.exit_pos : crew_default_exit(s);
+		// stand upright facing the way the seat faced
+		float h = npc->XFORM().k.getH();
+		Fmatrix M;
+		M.setHPB(h, 0.f, 0.f);
+		M.translate_over(p);
+		npc->ForceTransform(M);
+		npc->movement().m_body.current.yaw = -h;
+		npc->movement().m_body.target.yaw = -h;
+		npc->movement().m_head.current.yaw = -h;
+		npc->movement().m_head.target.yaw = -h;
+		npc->movement().m_body.current.pitch = 0.f;
+		npc->movement().m_body.target.pitch = 0.f;
+		if (mvm)
+			mvm->SetPosition(p);
+	}
+	if (mvm)
+	{
+		mvm->SetVelocity(Fvector().set(0.f, 0.f, 0.f));
+		mvm->SetApplyGravity(TRUE);
+		mvm->CollisionEnable(TRUE);
+	}
+	crew_processing_check();
+}
+
+u16 CCar::crew_killer_id(CObject* who)
+{
+	if (who && who->ID() != ID())
+		return who->ID();
+	if (m_crew_killer != u16(-1))
+		return m_crew_killer;
+	if (m_crew_last_hitter != u16(-1))
+		return m_crew_last_hitter;
+	u16 ini = Initiator();
+	if (ini != u16(-1))
+		return ini;
+	return ID();
+}
+
+void CCar::crew_kill_all(u16 who_id)
+{
+	m_crew_belts.clear();
+	for (SCrewSeat& s : m_crew)
+	{
+		CAI_Stalker* npc = crew_stalker_by_id(s.npc_id);
+		if (!npc || !npc->g_Alive() || s.dying)
+			continue;
+		s.dying = true;
+		npc->KillEntity(who_id);
+	}
+}
+
+void CCar::crew_release_all()
+{
+	m_crew_belts.clear();
+	while (!m_crew.empty())
+	{
+		const u16 id = m_crew.back().npc_id;
+		CAI_Stalker* npc = crew_stalker_by_id(id);
+		if (npc && npc->Holder() == this)
+			npc->detach_Holder(); // erases the entry
+		else
+			m_crew.pop_back();
+		if (!m_crew.empty() && m_crew.back().npc_id == id)
+			m_crew.pop_back(); // detach did not remove it
+	}
+	crew_processing_check();
+}

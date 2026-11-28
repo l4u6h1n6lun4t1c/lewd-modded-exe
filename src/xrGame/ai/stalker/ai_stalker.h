@@ -912,6 +912,7 @@ public:
 	bool attach_Holder(CHolderCustom *holder);
 	void detach_Holder();
 	bool use_HolderEx(CHolderCustom *object);
+	bool attach_Crew(class CCar *car); // LEWD vehicle crew: seat on a car, the car keeps the crew list
 #endif
 
 public:
