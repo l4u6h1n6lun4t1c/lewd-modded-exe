@@ -135,6 +135,7 @@ void cphysics_shell_scripted::set_mass(float M)
 		CPhysicsElement* E = physics_impl().get_ElementByStoreOrder(i);
 		E->lewd_set_mass_live(E->getMass() * k);
 	}
+	physics_impl().lewd_mass_changed(); // ignore_light caches shell masses
 }
 
 #pragma optimize("s",on)
@@ -143,6 +144,7 @@ void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
 void cphysics_shell_scripted::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("collision_filters"); // LEWD B1
+	lewd_engine_feature_add("ignore_light"); // LEWD B1+ ignore_light
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
@@ -210,6 +212,9 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 		.def("get_ignore_animated", &cphysics_shell_scripted::get_ignore_animated)
 		.def("get_collide_class_bits", &cphysics_shell_scripted::get_collide_class_bits)
 		.def("set_collide_class_bits", &cphysics_shell_scripted::set_collide_class_bits)
+		// LEWD B1+: ignore collisions with dynamic shells lighter than kg (0 = off)
+		.def("set_ignore_light", &cphysics_shell_scripted::set_ignore_light)
+		.def("get_ignore_light", &cphysics_shell_scripted::get_ignore_light)
 
 		// LEWD B6: centre of mass / mass
 		.def("set_mass_center", &cphysics_shell_scripted::set_mass_center)

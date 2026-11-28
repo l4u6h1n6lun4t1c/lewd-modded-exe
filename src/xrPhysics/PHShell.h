@@ -128,6 +128,15 @@ public:
 
 	virtual void SetSmall();
 	virtual void SetIgnoreSmall();
+	// LEWD ignore_light
+	virtual float lewd_total_mass()
+	{
+		if (lewd_mass_cache < 0.f) lewd_mass_cache = getMass();
+		return lewd_mass_cache;
+	}
+	virtual void lewd_set_ignore_light(float kg) { lewd_ignore_light_kg = (_valid(kg) && kg > 0.f) ? kg : 0.f; }
+	virtual float lewd_get_ignore_light() { return lewd_ignore_light_kg; }
+	virtual void lewd_mass_changed() { lewd_mass_cache = -1.f; }
 
 	virtual _flags<CLClassBits>& collide_class_bits() { return CPHObject::collide_class_bits(); }
 	virtual const CLBits& collide_bits() const { return CPHObject::collide_bits(); };

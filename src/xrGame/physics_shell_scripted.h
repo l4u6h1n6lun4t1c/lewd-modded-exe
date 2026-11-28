@@ -104,5 +104,9 @@ public:
 	Fvector get_mass_center_world();
 	void set_mass(float M);
 	void set_collide_class_bits(u32 bits) { physics_impl().collide_class_bits().assign(bits); }
+	// LEWD B1+ ignore_light: skip contacts with every dynamic shell whose total mass is below kg; level geometry,
+	// characters and shells >= kg stay solid; 0 = off. Applied in the collision pass from the next step on.
+	void set_ignore_light(float kg) { physics_impl().lewd_set_ignore_light(kg); }
+	float get_ignore_light() { return physics_impl().lewd_get_ignore_light(); }
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
