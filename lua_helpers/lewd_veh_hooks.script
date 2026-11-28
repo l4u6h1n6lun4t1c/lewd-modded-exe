@@ -193,3 +193,20 @@ function car_contact_stats(obj)
 	local car = obj and obj.get_car and obj:get_car()
 	if car and has_method(car, "get_contact_callback_stats") then return car:get_contact_callback_stats() end
 end
+
+----------------------------------------------------------------------------------------------
+-- B13 car drive input (driverless cars). t = throttle -1..1 (sign = forward/reverse),
+-- s = steer -1..1, b = brake 0..1; car_drive(veh, 0, 0, 0) releases everything.
+-- Returns false on stock exes and while an actor drives the car.
+----------------------------------------------------------------------------------------------
+function has_car_drive(obj)
+	if features().car_drive_input then return true end
+	local car = obj and obj.get_car and obj:get_car()
+	return car ~= nil and has_method(car, "SetDriveInput")
+end
+
+function car_drive(obj, t, s, b)
+	local car = obj and obj.get_car and obj:get_car()
+	if not (car and has_method(car, "SetDriveInput")) then return false end
+	return car:SetDriveInput(t or 0, s or 0, b or 0)
+end
