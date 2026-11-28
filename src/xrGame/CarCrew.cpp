@@ -148,6 +148,9 @@ void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
 		CPHMovementControl* mvm = cps->movement();
 		mvm->SetPosition(W.c);
 		mvm->SetVelocity(Fvector().set(0.f, 0.f, 0.f));
+		// the parked capsule is teleported every frame: the movement code reads that as crash speed and the stalker's
+		// CMovementManager::apply_collision_hit killed seated crew at ~28 km/h (bench take 3). No contact damage on a seat.
+		mvm->BlockDamageSet(4);
 	}
 }
 
@@ -221,7 +224,21 @@ void CCar::crew_belts_update()
 		if (!drop && !npc)
 			drop = true;
 		CPhysicsShell* body = npc ? npc->PPhysicsShell() : nullptr;
-		if (!drop && body && body->isActive())
+		if (!drop && body && body->isActive() && !b.vel_applied)
+		{
+			// the ragdoll may be made a frame after Die(): give it the car's velocity at the seat once it exists
+			SCrewSeat tmp0;
+			tmp0.bone = b.bone;
+			tmp0.off_pos = b.off_pos;
+			tmp0.off_hpb.set(0.f, 0.f, 0.f);
+			Fmatrix W0;
+			crew_seat_world(tmp0, W0);
+			body->set_LinearVel(crew_point_vel(W0.c));
+			b.vel_applied = true;
+			if (b.break_force <= 0.f)
+				drop = true;
+		}
+		if (!drop && body && body->isActive() && b.break_force > 0.f)
 		{
 			CPhysicsElement* pel = body->get_Element("bip01_pelvis");
 			if (!pel)
@@ -434,19 +451,16 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 	if (!npc->g_Alive())
 	{
 		// dead in the seat: body stays, ragdoll moves on with the car
-		Fmatrix W;
-		crew_seat_world(s, W);
-		CPhysicsShell* body = npc->PPhysicsShell();
-		if (body && body->isActive() && !s.hidden)
-			body->set_LinearVel(crew_point_vel(W.c));
-		if (!s.hidden && s.belt_force > 0.f && !b_exploded)
+		if (!s.hidden)
 		{
+			// velocity on the ragdoll's first frame, plus the seatbelt spring when one is set (not after the blast)
 			SCrewBelt b;
 			b.npc_id = s.npc_id;
 			b.bone = s.bone;
 			b.off_pos = s.off_pos;
-			b.break_force = s.belt_force;
-			b.until = Device.dwTimeGlobal + crew_belt_max_time;
+			b.break_force = b_exploded ? 0.f : s.belt_force;
+			b.until = Device.dwTimeGlobal + (b.break_force > 0.f ? crew_belt_max_time : 2000);
+			b.vel_applied = false;
 			m_crew_belts.push_back(b);
 		}
 		crew_processing_check();
