@@ -363,6 +363,10 @@ public:
 	virtual void AnimatorOnFrame() = 0;
 	virtual void SetSmall() = 0;
 	virtual void SetIgnoreSmall() = 0;
+	// LEWD ignore_light: skip collisions with dynamic shells lighter than kg (0 = off); mass is cached per shell
+	virtual void lewd_set_ignore_light(float kg) = 0;
+	virtual float lewd_get_ignore_light() = 0;
+	virtual void lewd_mass_changed() = 0;
 	virtual bool isFractured() = 0;
 	virtual CPHShellSplitterHolder* SplitterHolder() = 0;
 	virtual void SplitterHolderActivate() = 0;

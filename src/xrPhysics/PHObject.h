@@ -14,6 +14,7 @@ class CPHMoveStorage;
 class CPHSynchronize;
 
 typedef void CollideCallback(CPHObject* obj1, CPHObject* obj2, dGeomID o1, dGeomID o2);
+bool lewd_ignore_light_pair(CPHObject* a, CPHObject* b); // LEWD ignore_light (PHObject.cpp)
 #ifdef		DEBUG
 class IPhysicsShellHolder;
 #endif
@@ -120,6 +121,13 @@ public:
 	virtual void RMotionsQuery(qResultVec& res) { ; }
 	virtual CPHMoveStorage* MoveStorage() { return NULL; }
 	virtual ECastType CastType() { return tpNotDefinite; }
+
+	// LEWD B1+ ignore_light: while > 0, collisions with every dynamic shell lighter than this (kg) are skipped.
+	// Checked in Collide() before the near callback, so it holds from the first step a new light shell exists.
+	float lewd_ignore_light_kg = 0.f;
+	float lewd_mass_cache = -1.f;
+	// total mass for the ignore_light test; 0 = "not a light dynamic shell" (characters, static forms stay solid)
+	virtual float lewd_total_mass() { return 0.f; }
 
 	void SetDeadBody() { m_flags.set(is_deadbody, TRUE); }
 
