@@ -407,11 +407,9 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 			// lewd_light_static = 1) test the sun against the level only, like the intact house before them.
 			if (lewd_sun_static < 0)
 				lewd_sun_static = (_object && pSettings->line_exist(_object->cNameSect(), "lewd_light_static")) ? 1 : 0;
-			sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
-			                                                lewd_sun_static == 1 ? collide::rqtStatic : collide::rqtBoth, &cache_sun,
-			                                                _object))
-				            ? 1.f
-				            : 0.f;
+			// AW t61/t62: still black after the swap on their runs -> no ray at all for these objects: open sky
+			sun_value = lewd_sun_static == 1 ? 1.f : (!(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
+			                                                collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f);
 		}
 	}
 }
@@ -445,8 +443,12 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 			Fvector direction;
 			direction.set(hdir[sample][0], hdir[sample][1], hdir[sample][2]).normalize();
 			//.			result[sample]	=	!g_pGameLevel->ObjectSpace.RayTest(position,direction,50.f,collide::rqtBoth,&cache[sample],_object);
-			result[sample] = !g_pGameLevel->ObjectSpace.RayTest(position, direction, 50.f, collide::rqtStatic,
-			                                                    &cache[sample], _object);
+			// LEWD: breakable pieces (lewd_light_static) light as under an open sky, like the intact house before them;
+			// their sample point sits inside the house, where any trace says "dark" (AW t61/t62)
+			if (lewd_sun_static < 0)
+				lewd_sun_static = (_object && pSettings->line_exist(_object->cNameSect(), "lewd_light_static")) ? 1 : 0;
+			result[sample] = lewd_sun_static == 1 ? true : !g_pGameLevel->ObjectSpace.RayTest(position, direction, 50.f,
+			                                                    collide::rqtStatic, &cache[sample], _object);
 			//	Msg				("%d:-- %s",sample,result[sample]?"true":"false");
 		}
 	}
