@@ -13,6 +13,7 @@ void CCar::script_register(lua_State* L)
 {
 #ifdef CAR_NEW
 	lewd_engine_feature_add("car_contact"); // LEWD B2
+	lewd_engine_feature_add("car_drive_input"); // LEWD B13
 #endif
 	module(L)
 	[
@@ -106,6 +107,8 @@ void CCar::script_register(lua_State* L)
 		.def("set_contact_callback_max", &CCar::set_contact_callback_max)
 		.def("get_contact_callback_stats", &CCar::get_contact_callback_stats)
 		.def("reset_contact_callback_stats", &CCar::reset_contact_callback_stats)
+		// LEWD B13: drive input for driverless cars (no-op, returns false, while an actor owns the car)
+		.def("SetDriveInput", &CCar::SetDriveInput)
 #endif
 		.def(constructor<>())
 	];
