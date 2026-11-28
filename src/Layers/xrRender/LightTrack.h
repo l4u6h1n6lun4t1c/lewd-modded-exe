@@ -73,6 +73,10 @@ private:
 
 	Fvector approximate;
 
+	s32 lewd_sun_static = -1;   // LEWD: 1 = sun ray against static only (section lewd_light_static, breakable pieces)
+	bool lewd_snap = false;      // LEWD: teleported (> 3 m in one frame): no smoothing from the old place
+	Fvector lewd_prev_pos = { 0.f, 0.f, 0.f };
+	bool lewd_prev_ok = false;
 #if RENDER!=R_R1
 	Fvector last_position;
 	s32 ticks_to_update;

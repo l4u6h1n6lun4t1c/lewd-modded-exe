@@ -282,10 +282,12 @@ void CROS_impl::update(IRenderable* O)
 
 
 	//clamp(hemi_value, 0.0f, 1.0f); //Possibly can change hemi value
-	if (bFirstTime)
+	if (bFirstTime || lewd_snap)
 	{
 		hemi_smooth = hemi_value;
 		CopyMemory(hemi_cube_smooth, hemi_cube, NUM_FACES*sizeof(float));
+		if (lewd_snap) sun_smooth = sun_value;
+		lewd_snap = false;
 	}
 
 	update_smooth();
@@ -314,6 +316,19 @@ void CROS_impl::smart_update(IRenderable* O)
 	VERIFY(fast_dynamic_cast<CROS_impl*> (O->renderable_ROS()));
 	vis_data& vis = O->renderable.visual->getVisData();
 	O->renderable.xform.transform_tiny(position, vis.sphere.P);
+
+	// LEWD: a teleport (staged house pieces lifted from under the level, force_set_position) traces anew and takes the
+	// new light at once instead of fading in from the dark staging place
+	bool lewd_jump = lewd_prev_ok && !lewd_prev_pos.similar(position, 3.f);   // one frame: a teleport, not a fast vehicle
+	lewd_prev_pos = position; lewd_prev_ok = true;
+	if (result_count && lewd_jump)
+	{
+		sky_rays_uptodate = 0;
+		result_count = 0;
+		result_sun = 0;
+		lewd_snap = true;
+		ticks_to_update = 0;
+	}
 
 	if (ticks_to_update <= 0)
 	{
@@ -387,7 +402,13 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 			result_sun += ::Random.randI(lt_hemisamples / 4, lt_hemisamples / 2);
 			Fvector direction;
 			direction.set(sun->direction).invert().normalize();
-			sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f, collide::rqtBoth, &cache_sun,
+			// LEWD: breakable house pieces share one origin inside their house, so the sun ray of every piece hit its
+			// sibling pieces and the whole house went dark after the swap (AW t60). Such objects (section
+			// lewd_light_static = 1) test the sun against the level only, like the intact house before them.
+			if (lewd_sun_static < 0)
+				lewd_sun_static = (_object && pSettings->line_exist(_object->cNameSect(), "lewd_light_static")) ? 1 : 0;
+			sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
+			                                                lewd_sun_static == 1 ? collide::rqtStatic : collide::rqtBoth, &cache_sun,
 			                                                _object))
 				            ? 1.f
 				            : 0.f;
