@@ -177,6 +177,17 @@ inline void CROS_impl::accum_hemi(float* hemi_cube, Fvector3& dir, float scale)
 }
 
 //////////////////////////////////////////////////////////////////////////
+// LEWD: breakable house pieces (section lewd_light_static) and everything spawned from them: the chunks the engine
+// spawns when a piece breaks (CPHDestroyable, generic section physic_destroyable_object) carry only their visual,
+// dynamics\lewd_mh\... (AW t63: the house went black 0.2 s after contact = the chunks)
+static bool lewd_light_static_obj(CObject* o)
+{
+	if (!o) return false;
+	if (pSettings->line_exist(o->cNameSect(), "lewd_light_static")) return true;
+	LPCSTR v = *o->cNameVisual();
+	return v && (strstr(v, "lewd_mh\\") || strstr(v, "lewd_lb\\"));
+}
+
 void CROS_impl::update(IRenderable* O)
 {
 	// clip & verify
@@ -406,7 +417,7 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 			// sibling pieces and the whole house went dark after the swap (AW t60). Such objects (section
 			// lewd_light_static = 1) test the sun against the level only, like the intact house before them.
 			if (lewd_sun_static < 0)
-				lewd_sun_static = (_object && pSettings->line_exist(_object->cNameSect(), "lewd_light_static")) ? 1 : 0;
+				lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
 			// AW t61/t62: still black after the swap on their runs -> no ray at all for these objects: open sky
 			sun_value = lewd_sun_static == 1 ? 1.f : (!(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
 			                                                collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f);
@@ -446,7 +457,7 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 			// LEWD: breakable pieces (lewd_light_static) light as under an open sky, like the intact house before them;
 			// their sample point sits inside the house, where any trace says "dark" (AW t61/t62)
 			if (lewd_sun_static < 0)
-				lewd_sun_static = (_object && pSettings->line_exist(_object->cNameSect(), "lewd_light_static")) ? 1 : 0;
+				lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
 			result[sample] = lewd_sun_static == 1 ? true : !g_pGameLevel->ObjectSpace.RayTest(position, direction, 50.f,
 			                                                    collide::rqtStatic, &cache[sample], _object);
 			//	Msg				("%d:-- %s",sample,result[sample]?"true":"false");
