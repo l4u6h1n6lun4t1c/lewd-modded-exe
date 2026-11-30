@@ -31,6 +31,8 @@
 static const u32 crew_belt_max_time = 120000; // ms a seatbelt holds at most
 static const float crew_belt_omega = 9.f; // spring stiffness (rad/s)
 static const float crew_belt_zeta = 0.8f; // damping ratio
+static const float crew_belt_max_dist = 1.5f; // m pelvis off the seat point
+static const u32 crew_belt_grace = 250; // ms a limit must be exceeded without a break before the belt lets go
 
 static CAI_Stalker* crew_stalker(CScriptGameObject* npc)
 {
@@ -219,10 +221,17 @@ void CCar::crew_belts_update()
 	for (u32 i = 0; i < m_crew_belts.size();)
 	{
 		SCrewBelt& b = m_crew_belts[i];
-		bool drop = Device.dwTimeGlobal > b.until;
+		const u32 now = Device.dwTimeGlobal;
+		LPCSTR why = nullptr;
+		bool drop = now > b.until;
+		if (drop)
+			why = "time limit";
 		CAI_Stalker* npc = drop ? nullptr : crew_stalker_by_id(b.npc_id);
 		if (!drop && !npc)
+		{
 			drop = true;
+			why = "body gone";
+		}
 		CPhysicsShell* body = npc ? npc->PPhysicsShell() : nullptr;
 		if (!drop && body && body->isActive() && !b.vel_applied)
 		{
@@ -236,7 +245,7 @@ void CCar::crew_belts_update()
 			body->set_LinearVel(crew_point_vel(W0.c));
 			b.vel_applied = true;
 			if (b.break_force <= 0.f)
-				drop = true;
+				drop = true; // velocity only, no belt: nothing to log
 		}
 		if (!drop && body && body->isActive() && b.break_force > 0.f)
 		{
@@ -264,14 +273,33 @@ void CCar::crew_belts_update()
 				a.mad(dv, 2.f * crew_belt_zeta * crew_belt_omega);
 				Fvector F;
 				F.mul(a, body->getMass());
-				if (F.magnitude() > b.break_force || d.magnitude() > 1.5f)
+				const float fm = F.magnitude(), dm = d.magnitude();
+				const bool over = fm > b.break_force || dm > crew_belt_max_dist;
+				if (!over)
+					b.over_since = 0;
+				else if (!b.over_since)
+					b.over_since = now;
+				if (over && now - b.over_since >= crew_belt_grace)
+				{
 					drop = true;
+					why = dm > crew_belt_max_dist ? "distance" : "force";
+					Msg("[LEWD crew] seatbelt %d released: %s for %u ms (force %.0f N of %.0f, pelvis %.2f m off the seat)",
+					    b.npc_id, why, now - b.over_since, fm, b.break_force, dm);
+					why = nullptr; // logged here with the numbers
+				}
 				else
+				{
+					// a one-frame spike (hit, bump) does not tear the belt: hold with at most break_force meanwhile
+					if (fm > b.break_force)
+						F.mul(b.break_force / fm);
 					pel->applyForce(F.x, F.y, F.z);
+				}
 			}
 		}
 		if (drop)
 		{
+			if (why && b.break_force > 0.f)
+				Msg("[LEWD crew] seatbelt %d released: %s", b.npc_id, why);
 			m_crew_belts.erase(m_crew_belts.begin() + i);
 			continue;
 		}
@@ -461,6 +489,7 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 			b.break_force = b_exploded ? 0.f : s.belt_force;
 			b.until = Device.dwTimeGlobal + (b.break_force > 0.f ? crew_belt_max_time : 2000);
 			b.vel_applied = false;
+			b.over_since = 0;
 			m_crew_belts.push_back(b);
 		}
 		crew_processing_check();

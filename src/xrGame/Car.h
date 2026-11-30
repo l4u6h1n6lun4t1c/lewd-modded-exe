@@ -929,6 +929,7 @@ public:
 		float break_force; // 0 = no spring, only the car's velocity on the first frame the ragdoll exists
 		u32 until; // Device.dwTimeGlobal limit
 		bool vel_applied;
+		u32 over_since; // 0 = within limits; else time the force / distance limit was first exceeded
 	};
 
 	// Lua
