@@ -24,6 +24,8 @@
 #include "script_game_object.h"
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
+#include "../xrphysics/phCharacter.h"
+#include "../xrphysics/iphworld.h"
 #include "stalker_animation_manager.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "ai/stalker/ai_stalker.h"
@@ -159,12 +161,16 @@ void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
 		CPHMovementControl* mvm = cps->movement();
 		// take 9: collision_disable only hides the capsule from OTHER objects' broadphase queries; the capsule's own
 		// Collide still found the hull it sits in and pushed it (hull jumps at boarding, drag held the Tigr at 9 km/h).
-		// Freeze takes it out of the physics world (as level load / save do); re-applied every frame because any
-		// character Enable/activate unfreezes it. Unfrozen again on detach and before death (Destroy asserts on frozen).
-		mvm->SetPosition(W.c); // a frozen body can still be placed
+		// Take 10: CPHObject Freeze fixed that (0.00 m lift, 125 km/h) but asserted in CPHWorld::Freeze (actor
+		// detach_Vehicle -> ActivateBoxDynamic freezes the whole world, FreezeContent on an already frozen object).
+		// Now: DisableCharacter = CPHObject::deactivate + dBodyDisable: out of the active list (no Collide, no step) and
+		// no frozen flag, so world freezes never see it. Re-applied every frame (any Enable re-activates it), never
+		// during a physics step. EnableCharacter again on detach.
+		mvm->SetPosition(W.c);
 		mvm->SetVelocity(Fvector().set(0.f, 0.f, 0.f));
 		mvm->CollisionEnable(FALSE);
-		mvm->Freeze();
+		if (mvm->CharacterExist() && !physics_world()->Processing())
+			mvm->DisableCharacter();
 		// the parked capsule is teleported every frame: the movement code reads that as crash speed and the stalker's
 		// CMovementManager::apply_collision_hit killed seated crew at ~28 km/h (bench take 3). No contact damage on a seat.
 		mvm->BlockDamageSet(4);
@@ -471,10 +477,7 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	SCrewSeat* s = crew_find(npc->ID());
 	if (!s)
 		return;
-	// the ragdoll is made from the character: it must not be frozen (CPHSimpleCharacter::Destroy asserts)
-	CCharacterPhysicsSupport* cps0 = npc->character_physics_support();
-	if (cps0 && cps0->movement())
-		cps0->movement()->UnFreeze();
+	// (take 10 freeze removed: a deactivated character is destroyed normally when the ragdoll is made)
 	if (s->hidden)
 	{
 		// hidden crew: the body comes out at the exit point (a ragdoll inside the hull would fight it)
@@ -505,9 +508,6 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
-	if (mvm)
-		mvm->UnFreeze();
-
 	if (!npc->g_Alive())
 	{
 		// dead in the seat: body stays, ragdoll moves on with the car
@@ -569,6 +569,7 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 		mvm->SetVelocity(Fvector().set(0.f, 0.f, 0.f));
 		mvm->SetApplyGravity(TRUE);
 		mvm->CollisionEnable(TRUE);
+		mvm->EnableCharacter(); // back into the active physics list
 	}
 	crew_processing_check();
 }
