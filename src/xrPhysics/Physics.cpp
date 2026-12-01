@@ -99,6 +99,79 @@ IC void add_contact_body_effector(dBodyID body, const dContact& c, SGameMtl* mat
 }
 
 
+// LEWD oneway_contacts: contact between a oneway_pusher shell (vehicle hull) and a oneway_pushed shell (pieces).
+// Returns the pushed body (0 = ordinary contact); pusher_body gets the hull body, pushed_is_g1 which geom is the piece.
+static IC dBodyID lewd_oneway_bodies(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomID g1, dGeomID g2,
+                                     dBodyID& pusher_body, bool& pushed_is_g1)
+{
+	if (!ud1 || !ud2 || !ud1->ph_object || !ud2->ph_object || ud1->ph_object == ud2->ph_object)
+		return 0;
+	const dBodyID b1 = dGeomGetBody(g1);
+	const dBodyID b2 = dGeomGetBody(g2);
+	if (!b1 || !b2)
+		return 0;
+	if (ud1->ph_object->lewd_oneway_pusher && ud2->ph_object->lewd_oneway_pushed)
+	{
+		pusher_body = b1;
+		pushed_is_g1 = false;
+		return b2;
+	}
+	if (ud2->ph_object->lewd_oneway_pusher && ud1->ph_object->lewd_oneway_pushed)
+	{
+		pusher_body = b2;
+		pushed_is_g1 = true;
+		return b1;
+	}
+	return 0;
+}
+
+// Turns c into a one-body contact for the pushed body: ODE pushes body1 along +normal, so the piece becomes g1 and
+// the normal points from the hull into the piece. The hull's velocity at the contact point is the surface motion:
+// normal part -> motionN (the piece must separate at least at the hull's approach speed, plus the usual depth
+// correction), tangential part -> fdir1/motion1 (motion2 = 0), so friction drags the piece along with the hull surface.
+static void lewd_oneway_contact(dContact& c, dBodyID pusher_body, bool pushed_is_g1)
+{
+	dContactGeom& cg = c.geom;
+	if (!pushed_is_g1)
+	{
+		cg.normal[0] = -cg.normal[0];
+		cg.normal[1] = -cg.normal[1];
+		cg.normal[2] = -cg.normal[2];
+		const dGeomID t = cg.g1;
+		cg.g1 = cg.g2;
+		cg.g2 = t;
+	}
+	dVector3 v;
+	dBodyGetPointVel(pusher_body, cg.pos[0], cg.pos[1], cg.pos[2], v);
+	const dReal vn = dDOT(v, cg.normal);
+	dVector3 vt;
+	vt[0] = v[0] - vn * cg.normal[0];
+	vt[1] = v[1] - vn * cg.normal[1];
+	vt[2] = v[2] - vn * cg.normal[2];
+	vt[3] = 0;
+	const dReal vt_len = dSqrt(dDOT(vt, vt));
+	if (vt_len > 1e-3f)
+	{
+		c.fdir1[0] = vt[0] / vt_len;
+		c.fdir1[1] = vt[1] / vt_len;
+		c.fdir1[2] = vt[2] / vt_len;
+		c.surface.motion1 = vt_len;
+	}
+	else
+	{
+		dVector3 t2;
+		dPlaneSpace(cg.normal, c.fdir1, t2);
+		c.surface.motion1 = 0;
+	}
+	c.fdir1[3] = 0;
+	c.surface.motion2 = 0;
+	c.surface.motionN = (_valid(vn) ? vn : 0);
+	if (!_valid(c.surface.motion1)) c.surface.motion1 = 0;
+	// bounce would measure the piece's approach against a static world, which is wrong for a moving hull
+	c.surface.mode &= ~dContactBounce;
+	c.surface.mode |= dContactFDir1 | dContactMotion1 | dContactMotion2 | dContactMotionN;
+}
+
 IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup, CPHIsland* world,
                                const int& MAX_CONTACTS)
 {
@@ -274,9 +347,17 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			if( debug_output().ph_dbg_draw_mask().test(phDbgDrawContacts) )
 				debug_output().DBG_DrawContact(c);
 #endif
+			dBodyID lewd_pusher = 0;
+			bool lewd_pushed_is_g1 = false;
+			const dBodyID lewd_pushed = lewd_oneway_bodies(usr_data_1, usr_data_2, g1, g2, lewd_pusher, lewd_pushed_is_g1);
+			if (lewd_pushed)
+				lewd_oneway_contact(c, lewd_pusher, lewd_pushed_is_g1); // before the joint copies c
 			dJointID contact_joint = dJointCreateContact(0, jointGroup, &c);
 			world->ConnectJoint(contact_joint);
-			dJointAttach(contact_joint, dGeomGetBody(g1), dGeomGetBody(g2));
+			if (lewd_pushed)
+				dJointAttach(contact_joint, lewd_pushed, 0); // LEWD oneway_contacts: the hull side gets no force
+			else
+				dJointAttach(contact_joint, dGeomGetBody(g1), dGeomGetBody(g2));
 		}
 	}
 	return collided_contacts;

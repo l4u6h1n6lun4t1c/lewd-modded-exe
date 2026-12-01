@@ -226,3 +226,27 @@ function ignore_light(obj, kg)
 	sh:set_ignore_light(kg or 0)
 	return true
 end
+
+----------------------------------------------------------------------------------------------
+-- oneway_contacts: contacts between a pusher shell (vehicle hull) and a pushed shell (house
+-- pieces) move the piece only, at the hull's speed at the contact point; the hull feels nothing.
+-- Both flags off = ordinary contacts.
+----------------------------------------------------------------------------------------------
+function has_oneway_contacts(obj)
+	if features().oneway_contacts then return true end
+	return obj ~= nil and has_method(shell_of(obj), "set_oneway_pusher")
+end
+
+function oneway_pusher(obj, on)
+	local sh = shell_of(obj)
+	if not (sh and has_method(sh, "set_oneway_pusher")) then return false end
+	sh:set_oneway_pusher(on ~= false)
+	return true
+end
+
+function oneway_pushed(obj, on)
+	local sh = shell_of(obj)
+	if not (sh and has_method(sh, "set_oneway_pushed")) then return false end
+	sh:set_oneway_pushed(on ~= false)
+	return true
+end

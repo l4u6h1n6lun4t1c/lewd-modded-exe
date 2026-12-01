@@ -129,6 +129,12 @@ public:
 	// total mass for the ignore_light test; 0 = "not a light dynamic shell" (characters, static forms stay solid)
 	virtual float lewd_total_mass() { return 0.f; }
 
+	// LEWD oneway_contacts: a contact between a geom of a oneway_pusher shell (vehicle hull) and a geom of a
+	// oneway_pushed shell (pre-broken pieces) acts on the pushed body only and drives it out at the pusher's
+	// point velocity; the pusher feels nothing from it (Physics.cpp CollideIntoGroup). Both flags off = unchanged.
+	bool lewd_oneway_pusher = false;
+	bool lewd_oneway_pushed = false;
+
 	void SetDeadBody() { m_flags.set(is_deadbody, TRUE); }
 
 	virtual void vis_update_activate()

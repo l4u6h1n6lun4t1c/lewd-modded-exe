@@ -40,6 +40,7 @@ enum {
   dContactMotion2	= 0x040,
   dContactSlip1		= 0x080,
   dContactSlip2		= 0x100,
+  dContactMotionN	= 0x200,	/* LEWD oneway_contacts: surface.motionN added to the normal row's target velocity */
 
   dContactApprox0	= 0x0000,
   dContactApprox1_1	= 0x1000,
@@ -61,6 +62,7 @@ typedef struct dSurfaceParameters {
   dReal soft_cfm;
   dReal motion1,motion2;
   dReal slip1,slip2;
+  dReal motionN;	/* LEWD: only defined if dContactMotionN is set (appended: older fields keep their offsets) */
 } dSurfaceParameters;
 
 

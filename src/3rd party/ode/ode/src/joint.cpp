@@ -1352,6 +1352,10 @@ static void contactGetInfo2 (dxJointContact *j, dxJoint::Info2 *info)
   if (depth < 0) depth = 0;
   dReal maxvel = j->world->contactp.max_vel;
   if (k*depth > maxvel) info->c[0] = maxvel; else info->c[0] = k*depth;
+  // LEWD oneway_contacts: extra separating velocity along the normal (a moving one-way pusher).
+  // Added after the max_vel clamp, which only limits the depth correction.
+  if (j->contact.surface.mode & dContactMotionN)
+    info->c[0] += j->contact.surface.motionN;
   if (j->contact.surface.mode & dContactSoftCFM)
     info->cfm[0] = j->contact.surface.soft_cfm;
 

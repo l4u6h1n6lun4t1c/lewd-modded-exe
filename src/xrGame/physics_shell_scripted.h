@@ -108,5 +108,11 @@ public:
 	// characters and shells >= kg stay solid; 0 = off. Applied in the collision pass from the next step on.
 	void set_ignore_light(float kg) { physics_impl().lewd_set_ignore_light(kg); }
 	float get_ignore_light() { return physics_impl().lewd_get_ignore_light(); }
+	// LEWD oneway_contacts: contacts between a pusher shell (vehicle hull) and a pushed shell (pieces) act on the
+	// pushed body only, driven at the pusher's point velocity; the pusher feels nothing. Next physics step on.
+	void set_oneway_pusher(bool v) { physics_impl().lewd_set_oneway_pusher(v); }
+	bool get_oneway_pusher() { return physics_impl().lewd_get_oneway_pusher(); }
+	void set_oneway_pushed(bool v) { physics_impl().lewd_set_oneway_pushed(v); }
+	bool get_oneway_pushed() { return physics_impl().lewd_get_oneway_pushed(); }
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };

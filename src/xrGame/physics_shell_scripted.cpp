@@ -145,6 +145,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("collision_filters"); // LEWD B1
 	lewd_engine_feature_add("ignore_light"); // LEWD B1+ ignore_light
+	lewd_engine_feature_add("oneway_contacts"); // LEWD oneway hull contacts
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
@@ -215,6 +216,11 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 		// LEWD B1+: ignore collisions with dynamic shells lighter than kg (0 = off)
 		.def("set_ignore_light", &cphysics_shell_scripted::set_ignore_light)
 		.def("get_ignore_light", &cphysics_shell_scripted::get_ignore_light)
+		// LEWD oneway_contacts: hull (pusher) x piece (pushed) contacts move the piece only
+		.def("set_oneway_pusher", &cphysics_shell_scripted::set_oneway_pusher)
+		.def("get_oneway_pusher", &cphysics_shell_scripted::get_oneway_pusher)
+		.def("set_oneway_pushed", &cphysics_shell_scripted::set_oneway_pushed)
+		.def("get_oneway_pushed", &cphysics_shell_scripted::get_oneway_pushed)
 
 		// LEWD B6: centre of mass / mass
 		.def("set_mass_center", &cphysics_shell_scripted::set_mass_center)
