@@ -30,6 +30,7 @@ void FixBody(dBodyID body);
 // LEWD oneway_contacts (Physics.cpp): post-step release queue for fixed pushed pieces
 void lewd_oneway_process_releases();
 void lewd_oneway_forget(CPHObject* obj);
+extern int g_lewd_oneway_site; // 0 other, 1 CollideDynamics, 2 ray motions (set around NearCallback)
 void dMassSub(dMass* a, const dMass* b);
 void SaveContacts(dGeomID o1, dGeomID o2, dJointGroupID jointGroup);
 const dReal* dJointGetPositionContact(dJointID joint);
