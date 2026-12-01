@@ -117,4 +117,5 @@ extern ENGINE_API float ps_lewd_debris_life_min;   // lewd_debris_life_min, s
 extern ENGINE_API float ps_lewd_debris_life_max;   // lewd_debris_life_max, s
 extern ENGINE_API float ps_lewd_debris_fade;       // lewd_debris_fade, s of shrink at the end of life
 extern ENGINE_API float ps_lewd_debris_hemi;       // lewd_debris_hemi, ambient (hemi) term for the chunks
-extern ENGINE_API float ps_lewd_debris_sun;        // lewd_debris_sun, sun term for the chunks
+extern ENGINE_API float ps_lewd_debris_sun;
+extern ENGINE_API int ps_lewd_debris_dbg;         // lewd_debris_dbg, 1 = log every draw batch (R4)        // lewd_debris_sun, sun term for the chunks

@@ -241,11 +241,11 @@ void CRender::Render()
 //		GMBase.r_dsgraph_render_hud();
 //		GMBase.r_dsgraph_render_lods(true,true);
 		if (Details) Details->Render();
-		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp)
         if (RImplementation.o.ssfx_core) HW.pContext->CopyResource(RImplementation.Target->rt_Accumulator->pSurface, RImplementation.Target->rt_Position->pSurface);
         GMBase.r_dsgraph_capture_hud();
         GMBase.r_dsgraph_render_hud();
         GMBase.r_dsgraph_render_lods(true, true);
+		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp): last G-buffer draw
 		Target->phase_scene_end();
 		if (GMBase.bus_mask_runs()) GMBase.r_dsgraph_render_bus_mask();
 	}

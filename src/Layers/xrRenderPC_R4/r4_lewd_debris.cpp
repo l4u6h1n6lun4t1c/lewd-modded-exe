@@ -236,11 +236,13 @@ void emit_degenerate(const Fvector& at, SDebrisVert* V, u16* I, u16 vbase)
 // write one chunk: 24 vertices, 36 indices (local to the batch). Returns false (and writes a degenerate
 // slot) when any vertex comes out non-finite or farther from the chunk centre than the chunk can reach.
 bool emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float fade, SDebrisVert* V, u16* I,
-                u16 vbase)
+                u16 vbase, Fbox* bb)
 {
 	if (!chunk_drawable(c) || !_valid(fade))
 	{
-		emit_degenerate(_valid(c.pos) ? c.pos : Device.vCameraPosition, V, I, vbase);
+		const Fvector& at = _valid(c.pos) ? c.pos : Device.vCameraPosition;
+		emit_degenerate(at, V, I, vbase);
+		if (bb) bb->modify(at);
 		return false;
 	}
 	const STemplate& T = s_templates[c.seed % VARIANTS];
@@ -269,9 +271,11 @@ bool emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float f
 		if (!_valid(p) || p.square_magnitude() > reach2)
 		{
 			emit_degenerate(c.pos, V, I, vbase);
+			if (bb) bb->modify(c.pos);
 			return false;
 		}
 		p.add(c.pos);
+		if (bb) bb->modify(p);
 
 		tmp.set(tv.n.x * Si.x, tv.n.y * Si.y, tv.n.z * Si.z); // normal: inverse-transpose of the scale
 		rot(ax, ay, az, tmp, n);
@@ -348,6 +352,24 @@ void lewd_debris_render()
 	const u32 stride = sizeof(SDebrisVert);
 	VERIFY(stride == s_geom.stride());
 
+	// Renderer state this draw changes and must hand back unchanged. Static geometry drawn after us (the
+	// terrain pass r_dsgraph_render_landscape(1) with the terrain prepass on, LODs, ...) calls only
+	// apply_lmaterial(), which reads o_hemi / o_sun / o_hemi_cube left over from the last apply_object().
+	// Leaving our flat debris values there re-lit whole terrain leaves after every burst: large flat
+	// grey triangles/quads on the ground with sharp edges (bench t70, gone with lewd_debris_draw 0).
+	struct SSaved
+	{
+		float hemi, sun, cube[CROS_impl::NUM_FACES];
+		bool hot_own;
+		Fmatrix w_prev;
+	} saved;
+	saved.hemi = RImplementation.o_hemi;
+	saved.sun = RImplementation.o_sun;
+	CopyMemory(saved.cube, RImplementation.o_hemi_cube, sizeof(saved.cube));
+	saved.hot_own = RImplementation.o_hotness_own;
+	saved.w_prev = RCache.xforms.m_w_prev;
+	const bool dbg = ps_lewd_debris_dbg != 0;
+
 	// flat lighting terms (as apply_object would set them from an object's light track)
 	RImplementation.o_hemi = ps_lewd_debris_hemi;
 	RImplementation.o_sun = ps_lewd_debris_sun;
@@ -397,19 +419,36 @@ void lewd_debris_render()
 		for (u32 first = 0; first < s_visible.size(); first += BATCH)
 		{
 			const u32 nb = _min((u32)BATCH, (u32)s_visible.size() - first);
+			// every batch locks its own range: v_off / i_off are this lock's start (the ring may have wrapped);
+			// indices are local to the batch (0 .. nb*24-1) and the draw passes v_off as base vertex, never both
+			const u32 n_verts = nb * TV;
+			const u32 n_idx = nb * TI;
 			u32 v_off = 0, i_off = 0;
-			SDebrisVert* V = (SDebrisVert*)RCache.Vertex.Lock(nb * TV, stride, v_off);
-			u16* I = RCache.Index.Lock(nb * TI, i_off);
+			Fbox bb;
+			bb.invalidate();
+			SDebrisVert* V = (SDebrisVert*)RCache.Vertex.Lock(n_verts, stride, v_off);
+			u16* I = RCache.Index.Lock(n_idx, i_off);
+			// all nb slots are written (a rejected chunk writes a zero-area slot), so the draw never reads tail data
 			for (u32 k = 0; k < nb; ++k)
 			{
 				const SLewdDebrisChunk& c = chunks[s_visible[first + k]];
-				if (emit_chunk(c, M, c.fade(fade_time), V + k * TV, I + k * TI, u16(k * TV)))
+				if (emit_chunk(c, M, c.fade(fade_time), V + k * TV, I + k * TI, u16(k * TV), dbg ? &bb : nullptr))
 					++s_stat_drawn;
 				else
 					++s_stat_rejected;
 			}
-			RCache.Index.Unlock(nb * TI);
-			RCache.Vertex.Unlock(nb * TV, stride);
+			if (dbg)
+			{
+				// tracked while writing (mapped dynamic buffers are write-only); the largest local index is the
+				// last slot's last vertex
+				const u32 imax = n_verts - 1;
+				Msg("LEWD DEBRIS dbg frame %u mat %u batch %u: chunks %u, verts %u, indices %u (max idx %u), vOffset %u, "
+				    "iOffset %u, min (%.2f %.2f %.2f) max (%.2f %.2f %.2f)",
+				    Device.dwFrame, m, first / BATCH, nb, n_verts, n_idx, imax, v_off, i_off, bb.min.x, bb.min.y,
+				    bb.min.z, bb.max.x, bb.max.y, bb.max.z);
+			}
+			RCache.Index.Unlock(n_idx);
+			RCache.Vertex.Unlock(n_verts, stride);
 
 			for (u32 pass = 0; pass < E->passes.size(); ++pass)
 			{
@@ -425,7 +464,7 @@ void lewd_debris_render()
 				}
 				RCache.set_CullMode(CULL_NONE); // after set_Element: the pass restores its rasterizer state
 				RImplementation.apply_lmaterial();
-				RCache.Render(D3DPT_TRIANGLELIST, v_off, 0, nb * TV, i_off, nb * 12);
+				RCache.Render(D3DPT_TRIANGLELIST, v_off, 0, n_verts, i_off, n_idx / 3);
 			}
 			RCache.stat.r.s_dynamic.add(nb * TV);
 			++s_stat_batches;
@@ -433,6 +472,15 @@ void lewd_debris_render()
 	}
 	RCache.set_CullMode(CULL_CCW);
 	RCache.set_xform_world(Fidentity);
+
+	// hand the lighting terms back (see SSaved above), so the next draw that only calls
+	// apply_lmaterial() sees exactly what it would have seen without the debris
+	RImplementation.o_hemi = saved.hemi;
+	RImplementation.o_sun = saved.sun;
+	CopyMemory(RImplementation.o_hemi_cube, saved.cube, sizeof(saved.cube));
+	RImplementation.o_hotness_own = saved.hot_own;
+	if (RImplementation.o.ssfx_motionvectors)
+		RCache.set_xform_world_prev(saved.w_prev);
 }
 
 // level unload / device destroy: drop the shaders and the geometry (the renderer goes before the global)
