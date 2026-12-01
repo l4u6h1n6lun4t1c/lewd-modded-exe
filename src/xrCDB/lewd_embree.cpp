@@ -213,6 +213,8 @@ namespace CDB
 	IC bool lewd_tri(const Fvector& pos, const Fvector& dir, float range, int cull, const Fvector* V, const TRI& T,
 	                 float& u, float& v, float& r)
 	{
+		if (CDB::lewd_hidden(&T))
+			return false; // LEWD static hide: a hidden level tri is skipped exactly like xrCDB_ray's _prim (LL t71)
 		const Fvector& p0 = V[T.verts[0]];
 		const Fvector& p1 = V[T.verts[1]];
 		const Fvector& p2 = V[T.verts[2]];
