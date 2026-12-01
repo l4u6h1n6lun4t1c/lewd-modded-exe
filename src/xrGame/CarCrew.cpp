@@ -36,6 +36,20 @@ static const float crew_belt_zeta = 0.8f; // damping ratio
 static const float crew_belt_max_dist = 1.5f; // m pelvis off the seat point
 static const u32 crew_belt_grace = 250; // ms a limit must be exceeded without a break before the belt lets go
 
+struct SCrewBlast
+{
+	u32 until;
+	Fvector center;
+	bool logged;
+	bool seat; // death in a seat (shot, not the car's blast): tight cap, the ragdoll spawns partly in the hull
+};
+static xr_map<u16, SCrewBlast>& crew_blasts()
+{
+	static xr_map<u16, SCrewBlast> m;
+	return m;
+}
+static const u32 crew_blast_window = 2500; // ms after the kill
+
 static CAI_Stalker* crew_stalker(CScriptGameObject* npc)
 {
 	return npc ? smart_cast<CAI_Stalker*>(&npc->object()) : nullptr;
@@ -510,6 +524,17 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
 	if (!npc->g_Alive())
 	{
+		if (crew_blasts().find(s.npc_id) == crew_blasts().end())
+		{
+			Fmatrix SW;
+			crew_seat_world(s, SW);
+			SCrewBlast bl;
+			bl.until = Device.dwTimeGlobal + 1500;
+			bl.center = SW.c;
+			bl.logged = false;
+			bl.seat = true;
+			crew_blasts()[s.npc_id] = bl;
+		}
 		// dead in the seat: body stays, ragdoll moves on with the car
 		if (!s.hidden)
 		{
@@ -591,18 +616,6 @@ u16 CCar::crew_killer_id(CObject* who)
 // crew killed by their car's explosion: the blast throws ragdolls 12-21 m up (take 7). For a short window after the
 // kill the launch is capped: up to 2..6 m/s up and 2..7 m/s sideways, less the farther the body is from the blast.
 // The car itself may be gone by then, so the list is static and ticked by the dead stalker (CAI_Stalker::UpdateCL).
-struct SCrewBlast
-{
-	u32 until;
-	Fvector center;
-	bool logged;
-};
-static xr_map<u16, SCrewBlast>& crew_blasts()
-{
-	static xr_map<u16, SCrewBlast> m;
-	return m;
-}
-static const u32 crew_blast_window = 2500; // ms after the kill
 
 void CCar::crew_blast_tick(CAI_Stalker* npc)
 {
@@ -632,7 +645,8 @@ void CCar::crew_blast_tick(CAI_Stalker* npc)
 	Fvector d;
 	d.sub(p, b.center);
 	const float k = clampr(1.f - d.magnitude() / 10.f, 0.2f, 1.f);
-	const float vup = 2.f + 4.f * k, vh = 2.f + 5.f * k;
+	// take 10b: a gunner shot in the hatch flew 15 m up (ragdoll born half inside the hull, penetration pop)
+	const float vup = b.seat ? 2.f : 2.f + 4.f * k, vh = b.seat ? 3.f : 2.f + 5.f * k;
 	Fvector h;
 	h.set(v.x, 0.f, v.z);
 	const float hm = h.magnitude();
@@ -654,8 +668,8 @@ void CCar::crew_blast_tick(CAI_Stalker* npc)
 		sh->set_LinearVel(v);
 		if (!b.logged)
 		{
-			Msg("[LEWD crew] blast launch of %d capped (%.1f m from the blast, max up %.1f side %.1f m/s)", npc->ID(),
-			    d.magnitude(), vup, vh);
+			Msg("[LEWD crew] %s launch of %d capped (%.1f m from the centre, max up %.1f side %.1f m/s)",
+			    b.seat ? "seat death" : "blast", npc->ID(), d.magnitude(), vup, vh);
 			b.logged = true;
 		}
 	}
@@ -676,6 +690,7 @@ void CCar::crew_kill_all(u16 who_id)
 		bl.until = Device.dwTimeGlobal + crew_blast_window;
 		bl.center = center;
 		bl.logged = false;
+		bl.seat = false;
 		crew_blasts()[s.npc_id] = bl;
 		npc->KillEntity(who_id);
 	}
