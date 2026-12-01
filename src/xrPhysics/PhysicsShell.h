@@ -367,6 +367,11 @@ public:
 	virtual void lewd_set_ignore_light(float kg) = 0;
 	virtual float lewd_get_ignore_light() = 0;
 	virtual void lewd_mass_changed() = 0;
+	// LEWD oneway_contacts: pusher (vehicle hull) x pushed (pieces) contacts act on the pushed body only
+	virtual void lewd_set_oneway_pusher(bool v) = 0;
+	virtual bool lewd_get_oneway_pusher() = 0;
+	virtual void lewd_set_oneway_pushed(bool v) = 0;
+	virtual bool lewd_get_oneway_pushed() = 0;
 	virtual bool isFractured() = 0;
 	virtual CPHShellSplitterHolder* SplitterHolder() = 0;
 	virtual void SplitterHolderActivate() = 0;
