@@ -458,6 +458,9 @@ void CPHWorld::Step()
 	dJointGroupEmpty(ContactGroup); //this is to be called after PhDataUpdate!!!-the order is critical!!!
 	ContactFeedBacks.empty();
 	ContactEffectors.empty();
+	// LEWD oneway_contacts: fixed pushed pieces touched by a pusher hull this step are released now (physics
+	// thread, islands stepped, contact joints gone) and get the hull's normal speed
+	lewd_oneway_process_releases();
 
 
 	if (physics_step_time_callback)

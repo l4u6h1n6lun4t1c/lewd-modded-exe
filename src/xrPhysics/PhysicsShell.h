@@ -216,6 +216,16 @@ public:
 };
 
 
+// LEWD oneway_contacts stats since the last reset (physics thread writes, readers get a snapshot)
+struct SLewdOnewayStats
+{
+	u32 oneway_contacts; // piece-only contact joints created (free pushed piece)
+	u32 fixed_releases; // fixed pushed shells released after a step
+	u32 skipped_hull_reactions; // pusher x pushed contacts that would have acted on the hull (all of them)
+	u32 fixed_skipped; // of those: contacts with a fixed / bodyless pushed piece, no joint at all
+};
+XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out);
+XRPHYSICS_API void lewd_oneway_stats_reset();
 XRPHYSICS_API float NonElasticCollisionEnergy(CPhysicsElement* e1, CPhysicsElement* e2, const Fvector& norm);
 
 // norm - from 2 to 1

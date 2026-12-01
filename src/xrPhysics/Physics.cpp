@@ -99,55 +99,144 @@ IC void add_contact_body_effector(dBodyID body, const dContact& c, SGameMtl* mat
 }
 
 
-// LEWD oneway_contacts: contact between a oneway_pusher shell (vehicle hull) and a oneway_pushed shell (pieces).
-// Returns the pushed body (0 = ordinary contact); pusher_body gets the hull body, pushed_is_g1 which geom is the piece.
-static IC dBodyID lewd_oneway_bodies(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomID g1, dGeomID g2,
-                                     dBodyID& pusher_body, bool& pushed_is_g1)
+// LEWD oneway_contacts -----------------------------------------------------------------------------------------
+// A contact between a geom of a oneway_pusher shell (vehicle hull) and a geom of a oneway_pushed shell (house
+// pieces) never acts on the pusher:
+//  - free pushed body: one-body contact joint on the piece, driven at the hull's point velocity (see below);
+//  - fixed pushed body (FixBody: huge mass = a wall) or no body: no joint at all; the shell is queued and released
+//    right after this physics step (lewd_oneway_process_releases, called from CPHWorld::Step), with at least the
+//    hull's normal speed. Object callbacks (B2 car contact callback) have already run on the original contact.
+static SLewdOnewayStats g_lewd_oneway_stats = {0, 0, 0, 0};
+
+XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out) { out = g_lewd_oneway_stats; }
+XRPHYSICS_API void lewd_oneway_stats_reset() { ZeroMemory(&g_lewd_oneway_stats, sizeof(g_lewd_oneway_stats)); }
+
+struct SLewdOnewayRelease
+{
+	CPHObject* obj; // the pushed shell (only CPHShell can be flagged oneway_pushed)
+	dBodyID body; // the touched fixed body (compared only, never dereferenced unless still an element's body)
+	Fvector n; // hull -> piece
+	float vn; // hull point speed along n (largest of this step's contacts with that body)
+};
+static xr_vector<SLewdOnewayRelease> g_lewd_oneway_releases;
+
+static void lewd_oneway_queue_release(CPHObject* obj, dBodyID body, const Fvector& n, float vn)
+{
+	for (SLewdOnewayRelease& r : g_lewd_oneway_releases)
+	{
+		if (r.obj == obj && r.body == body)
+		{
+			if (vn > r.vn)
+			{
+				r.vn = vn;
+				r.n.set(n);
+			}
+			return;
+		}
+	}
+	SLewdOnewayRelease r;
+	r.obj = obj;
+	r.body = body;
+	r.n.set(n);
+	r.vn = vn;
+	g_lewd_oneway_releases.push_back(r);
+}
+
+// physics thread, end of CPHWorld::Step (after the islands stepped and the contact group was emptied)
+void lewd_oneway_process_releases()
+{
+	if (g_lewd_oneway_releases.empty())
+		return;
+	for (const SLewdOnewayRelease& r : g_lewd_oneway_releases)
+	{
+		if (r.obj->lewd_release_fixed_push(r.body, r.n, r.vn) > 0)
+			++g_lewd_oneway_stats.fixed_releases;
+	}
+	g_lewd_oneway_releases.clear();
+}
+
+// a shell going away (CPHShell::Deactivate / destructor) must not stay queued
+void lewd_oneway_forget(CPHObject* obj)
+{
+	for (u32 i = 0; i < g_lewd_oneway_releases.size();)
+	{
+		if (g_lewd_oneway_releases[i].obj == obj)
+			g_lewd_oneway_releases.erase(g_lewd_oneway_releases.begin() + i);
+		else
+			++i;
+	}
+}
+
+struct SLewdOnewayPair
+{
+	dBodyID pusher_body; // may be 0 (then the hull counts as not moving)
+	dBodyID pushed_body; // may be 0 (bodyless pushed geom: skipped, nothing to release)
+	CPHObject* pushed_obj;
+	bool pushed_is_g1;
+};
+
+static IC bool lewd_oneway_pair(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomID g1, dGeomID g2, SLewdOnewayPair& p)
 {
 	if (!ud1 || !ud2 || !ud1->ph_object || !ud2->ph_object || ud1->ph_object == ud2->ph_object)
-		return 0;
-	const dBodyID b1 = dGeomGetBody(g1);
-	const dBodyID b2 = dGeomGetBody(g2);
-	if (!b1 || !b2)
-		return 0;
+		return false;
 	if (ud1->ph_object->lewd_oneway_pusher && ud2->ph_object->lewd_oneway_pushed)
 	{
-		pusher_body = b1;
-		pushed_is_g1 = false;
-		return b2;
+		p.pusher_body = dGeomGetBody(g1);
+		p.pushed_body = dGeomGetBody(g2);
+		p.pushed_obj = ud2->ph_object;
+		p.pushed_is_g1 = false;
+		return true;
 	}
 	if (ud2->ph_object->lewd_oneway_pusher && ud1->ph_object->lewd_oneway_pushed)
 	{
-		pusher_body = b2;
-		pushed_is_g1 = true;
-		return b1;
+		p.pusher_body = dGeomGetBody(g2);
+		p.pushed_body = dGeomGetBody(g1);
+		p.pushed_obj = ud1->ph_object;
+		p.pushed_is_g1 = true;
+		return true;
 	}
-	return 0;
+	return false;
 }
 
-// Turns c into a one-body contact for the pushed body: ODE pushes body1 along +normal, so the piece becomes g1 and
-// the normal points from the hull into the piece. The hull's velocity at the contact point is the surface motion:
-// normal part -> motionN (the piece must separate at least at the hull's approach speed, plus the usual depth
-// correction), tangential part -> fdir1/motion1 (motion2 = 0), so friction drags the piece along with the hull surface.
-static void lewd_oneway_contact(dContact& c, dBodyID pusher_body, bool pushed_is_g1)
+// ODE pushes body1 along +normal, so n (hull -> piece) is the contact normal when the piece is g1, else negated.
+// v = the hull's velocity at the contact point (0 without a hull body).
+static void lewd_oneway_hull_motion(const dContact& c, const SLewdOnewayPair& p, dVector3 n, dVector3 v)
 {
+	const dReal s = p.pushed_is_g1 ? dReal(1) : dReal(-1);
+	n[0] = s * c.geom.normal[0];
+	n[1] = s * c.geom.normal[1];
+	n[2] = s * c.geom.normal[2];
+	n[3] = 0;
+	if (p.pusher_body)
+		dBodyGetPointVel(p.pusher_body, c.geom.pos[0], c.geom.pos[1], c.geom.pos[2], v);
+	else
+		v[0] = v[1] = v[2] = 0;
+	v[3] = 0;
+}
+
+// Turns c into a one-body contact for the free pushed body: the piece becomes g1 and the normal points from the
+// hull into the piece. The hull's point velocity is the surface motion: normal part -> motionN (the piece must
+// separate at least at the hull's approach speed, plus the usual depth correction), tangential part ->
+// fdir1/motion1 (motion2 = 0), so friction drags the piece along with the hull surface.
+static void lewd_oneway_contact(dContact& c, const SLewdOnewayPair& p)
+{
+	dVector3 n, v;
+	lewd_oneway_hull_motion(c, p, n, v);
 	dContactGeom& cg = c.geom;
-	if (!pushed_is_g1)
+	cg.normal[0] = n[0];
+	cg.normal[1] = n[1];
+	cg.normal[2] = n[2];
+	if (!p.pushed_is_g1)
 	{
-		cg.normal[0] = -cg.normal[0];
-		cg.normal[1] = -cg.normal[1];
-		cg.normal[2] = -cg.normal[2];
 		const dGeomID t = cg.g1;
 		cg.g1 = cg.g2;
 		cg.g2 = t;
 	}
-	dVector3 v;
-	dBodyGetPointVel(pusher_body, cg.pos[0], cg.pos[1], cg.pos[2], v);
-	const dReal vn = dDOT(v, cg.normal);
+	const dReal vn = dDOT(v, n);
 	dVector3 vt;
-	vt[0] = v[0] - vn * cg.normal[0];
-	vt[1] = v[1] - vn * cg.normal[1];
-	vt[2] = v[2] - vn * cg.normal[2];
+	vt[0] = v[0] - vn * n[0];
+	vt[1] = v[1] - vn * n[1];
+	vt[2] = v[2] - vn * n[2];
 	vt[3] = 0;
 	const dReal vt_len = dSqrt(dDOT(vt, vt));
 	if (vt_len > 1e-3f)
@@ -160,7 +249,7 @@ static void lewd_oneway_contact(dContact& c, dBodyID pusher_body, bool pushed_is
 	else
 	{
 		dVector3 t2;
-		dPlaneSpace(cg.normal, c.fdir1, t2);
+		dPlaneSpace(n, c.fdir1, t2);
 		c.surface.motion1 = 0;
 	}
 	c.fdir1[3] = 0;
@@ -342,20 +431,39 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			surface.mu = flt_max;
 		if (do_collide && collided_contacts < MAX_CONTACTS)
 		{
+			// LEWD oneway_contacts: pusher (hull) x pushed (piece) never gets a joint that acts on the hull
+			SLewdOnewayPair lewd_ow;
+			const bool lewd_is_ow = lewd_oneway_pair(usr_data_1, usr_data_2, g1, g2, lewd_ow);
+			if (lewd_is_ow)
+			{
+				++g_lewd_oneway_stats.skipped_hull_reactions;
+				if (!lewd_ow.pushed_body || lewd_ow.pushed_obj->lewd_body_fixed(lewd_ow.pushed_body))
+				{
+					// fixed (or bodyless) piece: no joint; release it right after this step
+					++g_lewd_oneway_stats.fixed_skipped;
+					if (lewd_ow.pushed_body)
+					{
+						dVector3 n, v;
+						lewd_oneway_hull_motion(c, lewd_ow, n, v);
+						const float vn = float(dDOT(v, n));
+						Fvector fn;
+						fn.set(float(n[0]), float(n[1]), float(n[2]));
+						lewd_oneway_queue_release(lewd_ow.pushed_obj, lewd_ow.pushed_body, fn, _valid(vn) ? vn : 0.f);
+					}
+					continue;
+				}
+				lewd_oneway_contact(c, lewd_ow); // before the joint copies c
+				++g_lewd_oneway_stats.oneway_contacts;
+			}
 			++collided_contacts;
 #ifdef DEBUG
 			if( debug_output().ph_dbg_draw_mask().test(phDbgDrawContacts) )
 				debug_output().DBG_DrawContact(c);
 #endif
-			dBodyID lewd_pusher = 0;
-			bool lewd_pushed_is_g1 = false;
-			const dBodyID lewd_pushed = lewd_oneway_bodies(usr_data_1, usr_data_2, g1, g2, lewd_pusher, lewd_pushed_is_g1);
-			if (lewd_pushed)
-				lewd_oneway_contact(c, lewd_pusher, lewd_pushed_is_g1); // before the joint copies c
 			dJointID contact_joint = dJointCreateContact(0, jointGroup, &c);
 			world->ConnectJoint(contact_joint);
-			if (lewd_pushed)
-				dJointAttach(contact_joint, lewd_pushed, 0); // LEWD oneway_contacts: the hull side gets no force
+			if (lewd_is_ow)
+				dJointAttach(contact_joint, lewd_ow.pushed_body, 0); // the hull side gets no force
 			else
 				dJointAttach(contact_joint, dGeomGetBody(g1), dGeomGetBody(g2));
 		}

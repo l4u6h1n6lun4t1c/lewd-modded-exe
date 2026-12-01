@@ -138,6 +138,22 @@ void cphysics_shell_scripted::set_mass(float M)
 	physics_impl().lewd_mass_changed(); // ignore_light caches shell masses
 }
 
+// LEWD oneway_contacts: lewd_oneway_stats() -> { oneway_contacts, fixed_releases, skipped_hull_reactions,
+// fixed_skipped } since the last lewd_oneway_stats_reset(). Table built on the caller's lua_State (raw<1>).
+static ::luabind::object lewd_oneway_stats_lua(lua_State* L)
+{
+	SLewdOnewayStats s;
+	lewd_oneway_stats_get(s);
+	::luabind::object t = ::luabind::newtable(L);
+	t["oneway_contacts"] = int(s.oneway_contacts);
+	t["fixed_releases"] = int(s.fixed_releases);
+	t["skipped_hull_reactions"] = int(s.skipped_hull_reactions);
+	t["fixed_skipped"] = int(s.fixed_skipped);
+	return t;
+}
+
+static void lewd_oneway_stats_reset_lua() { lewd_oneway_stats_reset(); }
+
 #pragma optimize("s",on)
 void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
 
@@ -146,6 +162,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 	lewd_engine_feature_add("collision_filters"); // LEWD B1
 	lewd_engine_feature_add("ignore_light"); // LEWD B1+ ignore_light
 	lewd_engine_feature_add("oneway_contacts"); // LEWD oneway hull contacts
+	lewd_engine_feature_add("oneway_fixed_release"); // v2: fixed pushed pieces released post-step + stats
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
@@ -226,7 +243,11 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 		.def("set_mass_center", &cphysics_shell_scripted::set_mass_center)
 		.def("get_mass_center", &cphysics_shell_scripted::get_mass_center)
 		.def("get_mass_center_world", &cphysics_shell_scripted::get_mass_center_world)
-		.def("set_mass", &cphysics_shell_scripted::set_mass)
+		.def("set_mass", &cphysics_shell_scripted::set_mass),
+
+		// LEWD oneway_contacts: global counters since the last reset
+		def("lewd_oneway_stats", &lewd_oneway_stats_lua, raw<1>()),
+		def("lewd_oneway_stats_reset", &lewd_oneway_stats_reset_lua)
 	];
 }
 
