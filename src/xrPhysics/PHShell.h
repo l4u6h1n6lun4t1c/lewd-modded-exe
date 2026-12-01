@@ -137,6 +137,11 @@ public:
 	virtual void lewd_set_ignore_light(float kg) { lewd_ignore_light_kg = (_valid(kg) && kg > 0.f) ? kg : 0.f; }
 	virtual float lewd_get_ignore_light() { return lewd_ignore_light_kg; }
 	virtual void lewd_mass_changed() { lewd_mass_cache = -1.f; }
+	// LEWD oneway_contacts
+	virtual void lewd_set_oneway_pusher(bool v) { lewd_oneway_pusher = v; }
+	virtual bool lewd_get_oneway_pusher() { return lewd_oneway_pusher; }
+	virtual void lewd_set_oneway_pushed(bool v) { lewd_oneway_pushed = v; }
+	virtual bool lewd_get_oneway_pushed() { return lewd_oneway_pushed; }
 
 	virtual _flags<CLClassBits>& collide_class_bits() { return CPHObject::collide_class_bits(); }
 	virtual const CLBits& collide_bits() const { return CPHObject::collide_bits(); };
