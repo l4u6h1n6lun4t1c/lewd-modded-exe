@@ -150,11 +150,11 @@ void CDestroyablePhysicsObject::Destroy()
 		m.c.set(c);
 		// a LOOPED destroy effect (e.g. a particle overhaul's destroy_wood_00.pg) cannot auto-remove (FATAL in
 		// CParticlesObject::Init, bench 2026-11-24) and would burn forever: probe first, play only one-shot effects
-		intrusive_ptr<CParticlesObject> probe = Particles::Details::Create(*m_destroy_particles, FALSE);
+		// (t71 port: raw CParticlesObject API of this fork instead of intrusive_ptr / Particles::Details)
+		CParticlesObject* probe = CParticlesObject::Create(*m_destroy_particles, FALSE);
 		bool looped = !probe || probe->IsLooped();
-		Particles::Details::Destroy(probe);
-		intrusive_ptr<CParticlesObject> ps = looped ? intrusive_ptr<CParticlesObject>() :
-			Particles::Details::Create(*m_destroy_particles, TRUE);
+		CParticlesObject::Destroy(probe);
+		CParticlesObject* ps = looped ? NULL : CParticlesObject::Create(*m_destroy_particles, TRUE);
 		if (ps)
 		{
 			ps->UpdateParent(m, Fvector().set(0.f, 0.f, 0.f));
