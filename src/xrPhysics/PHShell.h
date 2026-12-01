@@ -142,6 +142,8 @@ public:
 	virtual bool lewd_get_oneway_pusher() { return lewd_oneway_pusher; }
 	virtual void lewd_set_oneway_pushed(bool v) { lewd_oneway_pushed = v; }
 	virtual bool lewd_get_oneway_pushed() { return lewd_oneway_pushed; }
+	virtual bool lewd_body_fixed(dBodyID body);
+	virtual u32 lewd_release_fixed_push(dBodyID body, const Fvector& n, float vn);
 
 	virtual _flags<CLClassBits>& collide_class_bits() { return CPHObject::collide_class_bits(); }
 	virtual const CLBits& collide_bits() const { return CPHObject::collide_bits(); };

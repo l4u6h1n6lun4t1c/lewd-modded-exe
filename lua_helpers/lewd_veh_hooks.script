@@ -250,3 +250,13 @@ function oneway_pushed(obj, on)
 	sh:set_oneway_pushed(on ~= false)
 	return true
 end
+
+-- v2 (feature oneway_fixed_release): a FIXED pushed piece touched by the hull gets no contact at all and is
+-- released (unfixed + woken + hull normal speed) right after that physics step. Counters since reset:
+-- { oneway_contacts, fixed_releases, skipped_hull_reactions, fixed_skipped } or nil on older exes.
+function oneway_stats(reset)
+	if not lewd_oneway_stats then return nil end
+	local t = lewd_oneway_stats()
+	if reset and lewd_oneway_stats_reset then lewd_oneway_stats_reset() end
+	return t
+end
