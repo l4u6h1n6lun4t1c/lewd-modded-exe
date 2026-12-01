@@ -372,6 +372,14 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
+  <!-- LEWD EMBREE: Embree 4 headers in src/3rd party/embree4 (README_LEWD.md). lewd_embree.cpp switches itself on
+       with __has_include (LEWD_EMBREE 1); without the folder it compiles to a stub. No .lib link: embree4.dll is
+       loaded at run time, so a missing DLL only means "Embree unavailable". -->
+  <ItemDefinitionGroup Condition="Exists('$(SolutionDir)3rd party\embree4\include\embree4\rtcore.h')">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SolutionDir)3rd party\embree4\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="cl_raypick.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
@@ -421,6 +429,7 @@
     <ClCompile Include="xrCDB_Collector.cpp" />
     <ClCompile Include="xrCDB_frustum.cpp" />
     <ClCompile Include="xrCDB_ray.cpp" />
+    <ClCompile Include="lewd_embree.cpp" />
     <ClCompile Include="xrXRC.cpp" />
     <ClCompile Include="xr_area.cpp" />
     <ClCompile Include="xr_area_query.cpp" />
@@ -470,6 +479,8 @@
     <ClInclude Include="OPC_VolumeCollider.h" />
     <ClInclude Include="StdAfx.h" />
     <ClInclude Include="xrCDB.h" />
+    <ClInclude Include="xrCDB_ray_tri.h" />
+    <ClInclude Include="lewd_embree.h" />
     <ClInclude Include="xrXRC.h" />
     <ClInclude Include="xr_area.h" />
     <ClInclude Include="xr_collide_defs.h" />

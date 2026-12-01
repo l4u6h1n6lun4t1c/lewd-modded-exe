@@ -1218,6 +1218,23 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- LEWD EMBREE: copy embree4.dll + tbb12.dll + tbbmalloc.dll next to the exe. The DLLs are NOT in the repo:
+       they come from the unpacked official release (tools/fetch_embree.py), default
+       H:\ai_modding\engine\thirdparty\embree\4.5.0\bin = $(SolutionDir)..\..\thirdparty\embree\4.5.0\bin for any
+       checkout under H:\ai_modding\engine. Override with /p:LewdEmbreeBinDir=... . Loaded at run time by
+       xrCDB/lewd_embree.cpp; without them the engine just reports Embree unavailable. -->
+  <PropertyGroup>
+    <LewdEmbreeBinDir Condition="'$(LewdEmbreeBinDir)'==''">$(SolutionDir)..\..\thirdparty\embree\4.5.0\bin\</LewdEmbreeBinDir>
+  </PropertyGroup>
+  <Target Name="LewdCopyEmbreeDlls" AfterTargets="Build" Condition="Exists('$(LewdEmbreeBinDir)embree4.dll')">
+    <ItemGroup>
+      <LewdEmbreeDll Include="$(LewdEmbreeBinDir)embree4.dll" />
+      <LewdEmbreeDll Include="$(LewdEmbreeBinDir)tbb12.dll" Condition="Exists('$(LewdEmbreeBinDir)tbb12.dll')" />
+      <LewdEmbreeDll Include="$(LewdEmbreeBinDir)tbbmalloc.dll" Condition="Exists('$(LewdEmbreeBinDir)tbbmalloc.dll')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(LewdEmbreeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="LEWD EMBREE: copied @(LewdEmbreeDll->'%(Filename)%(Extension)') to $(OutDir)" />
+  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
   <ProjectExtensions>

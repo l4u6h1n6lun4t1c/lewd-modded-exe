@@ -6,6 +6,8 @@
 #pragma warning(pop)
 
 #include "xrCDB.h"
+#include "xrCDB_ray_tri.h" // LEWD: shared with lewd_embree.cpp
+#include "lewd_embree.h"
 
 using namespace CDB;
 using namespace Opcode;
@@ -274,47 +276,8 @@ public:
 
 	IC bool _tri(u32* p, float& u, float& v, float& range)
 	{
-		Fvector edge1, edge2, tvec, pvec, qvec;
-		float det, inv_det;
-
-		// find vectors for two edges sharing vert0
-		Fvector& p0 = verts[p[0]];
-		Fvector& p1 = verts[p[1]];
-		Fvector& p2 = verts[p[2]];
-		edge1.sub(p1, p0);
-		edge2.sub(p2, p0);
-		// begin calculating determinant - also used to calculate U parameter
-		// if determinant is near zero, ray lies in plane of triangle
-		pvec.crossproduct(ray.fwd_dir, edge2);
-		det = edge1.dotproduct(pvec);
-		if (bCull)
-		{
-			if (det < EPS) return false;
-			tvec.sub(ray.pos, p0); // calculate distance from vert0 to ray origin
-			u = tvec.dotproduct(pvec); // calculate U parameter and test bounds
-			if (u < 0.f || u > det) return false;
-			qvec.crossproduct(tvec, edge1); // prepare to test V parameter
-			v = ray.fwd_dir.dotproduct(qvec); // calculate V parameter and test bounds
-			if (v < 0.f || u + v > det) return false;
-			range = edge2.dotproduct(qvec); // calculate t, scale parameters, ray intersects triangle
-			inv_det = 1.0f / det;
-			range *= inv_det;
-			u *= inv_det;
-			v *= inv_det;
-		}
-		else
-		{
-			if (det > -EPS && det < EPS) return false;
-			inv_det = 1.0f / det;
-			tvec.sub(ray.pos, p0); // calculate distance from vert0 to ray origin
-			u = tvec.dotproduct(pvec) * inv_det; // calculate U parameter and test bounds
-			if (u < 0.0f || u > 1.0f) return false;
-			qvec.crossproduct(tvec, edge1); // prepare to test V parameter
-			v = ray.fwd_dir.dotproduct(qvec) * inv_det; // calculate V parameter and test bounds
-			if (v < 0.0f || u + v > 1.0f) return false;
-			range = edge2.dotproduct(qvec) * inv_det; // calculate t, ray intersects triangle
-		}
-		return true;
+		// LEWD: body moved to CDB::ray_tri_exact (xrCDB_ray_tri.h), unchanged, so the Embree path shares it
+		return ray_tri_exact<bCull>(ray.pos, ray.fwd_dir, verts[p[0]], verts[p[1]], verts[p[2]], u, v, range);
 	}
 
 	void _prim(DWORD prim)
@@ -406,6 +369,20 @@ public:
 };
 
 void COLLIDER::ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range)
+{
+	// LEWD EMBREE: only the level static model carries an Embree state (CObjectSpace::Create); every other
+	// model goes straight to the original OPCODE path below. With lewd_embree_rq 1 and a built scene the
+	// nearest / first-hit queries go through Embree; "all hits" and anything odd fall back (see lewd_embree.cpp).
+	if (m_def->lewd_embree)
+	{
+		lewd_embree_ray_query_static(*this, m_def, r_start, r_dir, r_range);
+		return;
+	}
+	ray_query_opcode(m_def, r_start, r_dir, r_range);
+}
+
+// The original CDB ray query (OPCODE no-leaf tree), unchanged.
+void COLLIDER::ray_query_opcode(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range)
 {
 	m_def->syncronize();
 

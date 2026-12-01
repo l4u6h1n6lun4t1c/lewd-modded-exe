@@ -51,6 +51,7 @@
 
 #include "ai_debug_variables.h"
 #include "../xrphysics/console_vars.h"
+#include "../xrCDB/lewd_embree.h"
 #include <sstream>
 #include "..\xrCore\LocatorAPI.h"
 #ifdef DEBUG
@@ -414,6 +415,73 @@ static void full_memory_stats()
 	dump_file_mappings();
 #endif // DEBUG
 }
+
+// LEWD EMBREE: lewd_embree_rq 0/1. Switching it on in a running level builds the static scene right away
+// (main thread; rays on other threads keep using OPCODE until the scene is published).
+class CCC_LewdEmbreeRq : public CCC_Integer
+{
+public:
+	CCC_LewdEmbreeRq(LPCSTR N, int* V) : CCC_Integer(N, V, 0, 1) {}
+
+	virtual void Execute(LPCSTR args)
+	{
+		CCC_Integer::Execute(args);
+		if (*value && g_pGameLevel)
+		{
+			CDB::MODEL* M = g_pGameLevel->ObjectSpace.GetStaticModel();
+			if (!CDB::lewd_embree_build(M))
+			{
+				CDB::lewd_embree_info I;
+				CDB::lewd_embree_get_info(M, I);
+				Msg("! lewd_embree_rq: no Embree scene (%s) - static rays stay on OPCODE",
+				    I.last_error[0] ? I.last_error : "unavailable");
+			}
+		}
+	}
+};
+
+// LEWD EMBREE: lewd_embree_ab [N=10000] [seed=1]: N deterministic random static rays through OPCODE and Embree,
+// prints mismatches and ms per 10k rays for each path.
+class CCC_LewdEmbreeAB : public IConsole_Command
+{
+public:
+	CCC_LewdEmbreeAB(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+
+	virtual void Execute(LPCSTR args)
+	{
+		if (!g_pGameLevel)
+		{
+			Msg("! lewd_embree_ab: no level loaded");
+			return;
+		}
+		int n = 10000;
+		u32 seed = 1;
+		if (args && *args)
+			sscanf(args, "%d %u", &n, &seed);
+		clamp(n, 1, 2000000);
+		CDB::MODEL* M = g_pGameLevel->ObjectSpace.GetStaticModel();
+		CDB::lewd_embree_ab_report R;
+		if (!CDB::lewd_embree_ab(M, g_pGameLevel->ObjectSpace.GetBoundingVolume(), n, seed, R))
+		{
+			CDB::lewd_embree_info I;
+			CDB::lewd_embree_get_info(M, I);
+			Msg("! lewd_embree_ab: no Embree scene (%s)", I.last_error[0] ? I.last_error : "unavailable");
+			return;
+		}
+		const double k = 10000.0 / double(R.rays);
+		Msg("* lewd_embree_ab: %d rays (seed %u), %d compared, hits old %d / new %d", R.rays, seed, R.compared,
+		    R.hits_old, R.hits_new);
+		Msg("* lewd_embree_ab: mismatches nearest %d (exact ties %d), first hit/no-hit %d, exact rejects %d",
+		    R.mismatch_nearest, R.tie_nearest, R.mismatch_first, R.exact_rejects);
+		Msg("* lewd_embree_ab: ms per 10k rays: old %.3f, embree %.3f (x%.2f)", R.ms_old * k, R.ms_new * k,
+		    R.ms_new > 0.0 ? R.ms_old / R.ms_new : 0.0);
+	}
+
+	virtual void Info(TInfo& I)
+	{
+		xr_strcpy(I, "[N=10000] [seed=1] - A/B static rays OPCODE vs Embree");
+	}
+};
 
 class CCC_MemStats : public IConsole_Command
 {
@@ -3180,6 +3248,9 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "lewd_car_contact_cb", &g_lewd_car_contact_cb, 0, 1);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_camera_cull", &g_lewd_camera_cull, 0, 1);
+	// LEWD EMBREE: 1 = static-level nearest/first-hit raycasts through Embree when embree4.dll is there
+	CMD2(CCC_LewdEmbreeRq, "lewd_embree_rq", &g_lewd_embree_rq);
+	CMD1(CCC_LewdEmbreeAB, "lewd_embree_ab");
 
 	CMD4(CCC_Integer, "spawn_antifreeze", &spawn_antifreeze, 0, 1);
 	CMD4(CCC_Integer, "spawn_antifreeze_debug", &spawn_antifreeze_debug, 0, 1);

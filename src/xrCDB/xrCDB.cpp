@@ -5,6 +5,7 @@
 #pragma hdrstop
 
 #include "xrCDB.h"
+#include "lewd_embree.h"
 #include "profiler.h"
 
 #ifdef USE_ARENA_ALLOCATOR
@@ -45,6 +46,7 @@ MODEL::MODEL()
 #endif // PROFILE_CRITICAL_SECTIONS
 {
 	tree = 0;
+	lewd_embree = 0;
 	tris = 0;
 	tris_count = 0;
 	verts = 0;
@@ -55,6 +57,7 @@ MODEL::MODEL()
 MODEL::~MODEL()
 {
 	syncronize(); // maybe model still in building
+	lewd_embree_detach(this); // LEWD EMBREE: release the scene before the verts/tris it was built from
 	status = S_INIT;
 	CDELETE(tree);
 	CFREE(tris);
@@ -122,8 +125,11 @@ void MODEL::build_internal(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callbac
 
 	// verts
 	verts_count = Vcnt;
-	verts = CALLOC(Fvector, verts_count);
+	// LEWD EMBREE: one spare vertex at the end. The Embree scene shares this buffer (lewd_embree.cpp) and Embree
+	// reads the last vertex with a 16-byte load, so the buffer must stay readable 4 bytes past verts_count.
+	verts = CALLOC(Fvector, verts_count + 1);
 	CopyMemory(verts, V, verts_count*sizeof(Fvector));
+	verts[verts_count].set(0.f, 0.f, 0.f);
 
 	// tris
 	tris_count = Tcnt;

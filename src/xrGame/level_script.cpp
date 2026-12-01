@@ -48,6 +48,7 @@
 #include "ui\UIMapWnd.h"
 #include "raypick.h"
 #include "../xrcdb/xr_collide_defs.h"
+#include "../xrCDB/lewd_embree.h"
 #include "../xrEngine/Rain.h"
 #include "Level_Bullet_Manager.h"
 #include "../xrEngine/xr_efflensflare.h"
@@ -2957,9 +2958,68 @@ bool get_arm_ik_enabled(u8 hand)
 
 void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
 
+// LEWD EMBREE: lewd_embree_stats() -> { compiled, available, enabled, scene_built, tris, build_ms, embree_mb,
+// rays_old, ms_old, rays_embree, ms_embree, fallbacks, exact_rejects, last_error } for the level static model
+// since the last lewd_embree_stats_reset(). Counters only run while lewd_embree_rq is 1 (cvar 0 has no overhead):
+// rays_embree = answered by Embree, rays_old = fell back to OPCODE. Old-vs-new timing: lewd_embree_ab.
+static CDB::MODEL* lewd_embree_static_model()
+{
+	return g_pGameLevel ? g_pGameLevel->ObjectSpace.GetStaticModel() : nullptr;
+}
+
+static ::luabind::object lewd_embree_stats_lua(lua_State* L)
+{
+	CDB::lewd_embree_info I;
+	CDB::lewd_embree_get_info(lewd_embree_static_model(), I);
+	::luabind::object t = ::luabind::newtable(L);
+	t["compiled"] = I.compiled;
+	t["available"] = I.available;
+	t["enabled"] = g_lewd_embree_rq != 0;
+	t["scene_built"] = I.scene_built;
+	t["tris"] = I.tris;
+	t["build_ms"] = I.build_ms;
+	t["embree_mb"] = I.embree_mb;
+	t["rays_old"] = double(I.rays_old);
+	t["ms_old"] = I.ms_old;
+	t["rays_embree"] = double(I.rays_embree);
+	t["ms_embree"] = I.ms_embree;
+	t["fallbacks"] = double(I.fallbacks);
+	t["exact_rejects"] = double(I.exact_rejects);
+	t["last_error"] = (LPCSTR)I.last_error;
+	return t;
+}
+
+static void lewd_embree_stats_reset()
+{
+	CDB::lewd_embree_reset_stats(lewd_embree_static_model());
+}
+
+// LEWD EMBREE: one ray through both paths (flags = CDB OPT_* bits: 1 cull, 2 first, 4 nearest), for bench ray
+// sets fed from Lua (AW ram rays etc.). -> { handled, match, old_count, old_id, old_range, new_count, new_id, new_range }
+static ::luabind::object lewd_embree_ab_ray_lua(lua_State* L, const Fvector& start, const Fvector& dir, float range, u32 flags)
+{
+	CDB::lewd_embree_ab_ray A;
+	CDB::MODEL* M = lewd_embree_static_model();
+	if (M)
+		CDB::lewd_embree_build(M);
+	CDB::lewd_embree_compare(M, start, dir, range, flags, A);
+	::luabind::object t = ::luabind::newtable(L);
+	t["handled"] = A.handled;
+	t["exact_reject"] = A.exact_reject;
+	t["match"] = A.match;
+	t["old_count"] = A.old_count;
+	t["old_id"] = A.old_id;
+	t["old_range"] = A.old_range;
+	t["new_count"] = A.new_count;
+	t["new_id"] = A.new_id;
+	t["new_range"] = A.new_range;
+	return t;
+}
+
 void CLevel::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("camera_occlusion_fade"); // LEWD B12
+	lewd_engine_feature_add("embree_rq"); // LEWD EMBREE (whether it is usable: lewd_embree_stats().available)
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")
@@ -3312,7 +3372,12 @@ void CLevel::script_register(lua_State* L)
 		def("IsGameTypeSingle", &IsGameTypeSingle),
 		def("IsDynamicMusic", &IsDynamicMusic),
 		def("render_get_dx_level", &render_get_dx_level),
-		def("IsImportantSave", &IsImportantSave)
+		def("IsImportantSave", &IsImportantSave),
+
+		// LEWD EMBREE
+		def("lewd_embree_stats", &lewd_embree_stats_lua, raw<1>()),
+		def("lewd_embree_stats_reset", &lewd_embree_stats_reset),
+		def("lewd_embree_ab_ray", &lewd_embree_ab_ray_lua, raw<1>())
 	];
 
 	module(L, "weather")

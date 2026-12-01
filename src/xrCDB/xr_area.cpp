@@ -2,6 +2,7 @@
 //#include "igame_level.h"
 
 #include "xr_area.h"
+#include "lewd_embree.h"
 #include "../xrengine/xr_object.h"
 #include "../xrengine/xrLevel.h"
 #include "../xrengine/xr_collide_form.h"
@@ -133,6 +134,9 @@ void CObjectSpace::Create(Fvector* verts, CDB::TRI* tris, const hdrCFORM& H, CDB
 {
 	R_ASSERT(CFORM_CURRENT_VERSION==H.version);
 	Static.build(verts, H.vertcount, tris, H.facecount, build_callback);
+	// LEWD EMBREE: mark this as the level static model; builds the Embree scene now when lewd_embree_rq is 1
+	// (otherwise on demand when the cvar is switched on / lewd_embree_ab runs). Released in ~MODEL.
+	CDB::lewd_embree_attach(&Static);
 	m_BoundingVolume.set(H.aabb);
 	g_SpatialSpace->initialize(m_BoundingVolume);
 	g_SpatialSpacePhysic->initialize(m_BoundingVolume);

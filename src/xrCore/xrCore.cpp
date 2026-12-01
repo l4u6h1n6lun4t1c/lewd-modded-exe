@@ -245,3 +245,7 @@ BOOL DllMainXrCore(HANDLE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvReserved
 
 // LEWD AUTOTEST: game-clock audio capture position (see lewd_autotest.h)
 XRCORE_API volatile __int64 g_lewd_audio_samples = -1;
+
+// LEWD EMBREE: cvar lewd_embree_rq (xrCDB/lewd_embree.h). Here because xrCDB is a static lib linked into several
+// modules and they must all read the same switch.
+XRCORE_API int g_lewd_embree_rq = 0;

@@ -1,0 +1,6 @@
+# LEWD EMBREE: DLLs and import libs are not committed (36 MB). They live in the unpacked release,
+# see README_LEWD.md / tools/fetch_embree.py.
+bin/
+lib/
+*.dll
+*.lib
