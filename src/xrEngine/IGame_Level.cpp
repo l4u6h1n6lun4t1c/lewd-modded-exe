@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "igame_level.h"
 #include "igame_persistent.h"
+#include "LewdDebris.h"
 
 #include "x_ray.h"
 #include "std_classes.h"
@@ -41,6 +42,9 @@ IGame_Level::~IGame_Level()
 	if (Core.ParamsData.test(ECoreParams::nes_texture_storing))
 		Device.m_pRender->ResourcesStoreNecessaryTextures();
 	xr_delete(pLevel);
+
+	// LEWD debris: drop every chunk before the renderer lets go of its level resources
+	g_lewd_debris.Clear();
 
 	// Render-level unload
 	Render->level_Unload();
@@ -225,6 +229,10 @@ void IGame_Level::OnFrame()
 	VERIFY(bReady);
 	Objects.Update(false);
 	g_hud->OnFrame();
+
+	// LEWD debris: spawn queued bursts and step the chunks (after the objects, so a burst asked for by a
+	// script update this frame is drawn this frame)
+	g_lewd_debris.Update(Device.fTimeDelta);
 
 	// Ambience
 	if (Sounds_Random.size() && (Device.dwTimeGlobal > Sounds_Random_dwNextTime))
