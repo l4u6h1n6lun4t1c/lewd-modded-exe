@@ -25,6 +25,9 @@ private:
 	u16 m_depended_objects;
 	Flags8 m_flags;
 	SHit m_fatal_hit;
+	// LEWD oneway_contacts: the parent shell was oneway_pushed when it broke -> its chunks inherit the flag
+	// (taken at Destroy time, read again in NotificatePart while the parent shell still exists)
+	bool m_lewd_oneway_pushed = false;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	/*

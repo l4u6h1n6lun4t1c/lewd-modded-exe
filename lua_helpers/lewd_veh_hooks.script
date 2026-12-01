@@ -251,6 +251,15 @@ function oneway_pushed(obj, on)
 	return true
 end
 
+-- oneway_candidate = alias of oneway_pushed (LEWD Levels flags every live piece with it). With feature
+-- oneway_chunks the chunks a flagged CPHDestroyable piece breaks into inherit the flag.
+function oneway_candidate(obj, on)
+	local sh = shell_of(obj)
+	if not (sh and has_method(sh, "set_oneway_candidate")) then return oneway_pushed(obj, on) end
+	sh:set_oneway_candidate(on ~= false)
+	return true
+end
+
 -- v2 (feature oneway_fixed_release): a FIXED pushed piece touched by the hull gets no contact at all and is
 -- released (unfixed + woken + hull normal speed) right after that physics step. Counters since reset:
 -- { oneway_contacts, fixed_releases, skipped_hull_reactions, fixed_skipped } or nil on older exes.
