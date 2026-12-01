@@ -20,6 +20,8 @@ IC CScriptHit::CScriptHit()
 	m_tpWeaponID = 0;
 	m_tHitType = ALife::eHitTypeWound;
 	bulletId = u32(-1);
+	m_lewd_world_point.set(0, 0, 0);
+	m_lewd_has_world_point = false;
 }
 
 IC CScriptHit::CScriptHit(const CScriptHit* tpLuaHit)
@@ -36,6 +38,8 @@ IC CScriptHit::CScriptHit(const SHit* tpHit)
 	m_tpWeaponID = tpHit->weaponID;
 	m_tHitType = tpHit->hit_type;
 	bulletId = tpHit->BulletID;
+	m_lewd_world_point.set(0, 0, 0);
+	m_lewd_has_world_point = false;
 }
 
 IC LPCSTR CScriptHit::get_bone_name() const
@@ -46,4 +50,15 @@ IC LPCSTR CScriptHit::get_bone_name() const
 IC void CScriptHit::set_bone_name(LPCSTR bone_name)
 {
 	m_caBoneName = bone_name;
+}
+
+IC void CScriptHit::set_world_point(const Fvector& p)
+{
+	m_lewd_world_point.set(p);
+	m_lewd_has_world_point = !!_valid(p);
+}
+
+IC void CScriptHit::clear_world_point()
+{
+	m_lewd_has_world_point = false;
 }

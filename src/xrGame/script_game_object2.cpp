@@ -197,6 +197,24 @@ void CScriptGameObject::Hit(CScriptHit* tpLuaHit)
 			HS.boneID = (V->LL_BoneID(tLuaHit.m_caBoneName));
 	}
 	HS.p_in_bone_space = Fvector().set(0, 0, 0);
+	// LEWD hit_world_point: carry the Lua world point in the bone space of the hit bone (root bone when the hit
+	// has none), the inverse of what consumers do (CPHDestroyable::NotificatePart: XFORM * bone * p)
+	if (tLuaHit.m_lewd_has_world_point)
+	{
+		IKinematics* V = smart_cast<IKinematics*>(object().Visual());
+		if (V && V->LL_BoneCount())
+		{
+			if (HS.boneID == BI_NONE || HS.boneID >= V->LL_BoneCount())
+				HS.boneID = V->LL_GetBoneRoot();
+			Fmatrix m, inv;
+			m.mul_43(object().XFORM(), V->LL_GetTransform(HS.boneID));
+			inv.invert(m);
+			Fvector p;
+			inv.transform_tiny(p, tLuaHit.m_lewd_world_point);
+			if (_valid(p))
+				HS.p_in_bone_space = p;
+		}
+	}
 	HS.Write_Packet(P);
 
 	object().u_EventSend(P);
