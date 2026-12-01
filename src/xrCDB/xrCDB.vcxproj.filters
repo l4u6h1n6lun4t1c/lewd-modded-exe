@@ -36,6 +36,9 @@
     <ClCompile Include="xrCDB_ray.cpp">
       <Filter>Kernel</Filter>
     </ClCompile>
+    <ClCompile Include="lewd_embree.cpp">
+      <Filter>Kernel</Filter>
+    </ClCompile>
     <ClCompile Include="OPC_AABB.cpp">
       <Filter>Opcode</Filter>
     </ClCompile>
@@ -141,6 +144,12 @@
       <Filter>Kernel</Filter>
     </ClInclude>
     <ClInclude Include="xrCDB.h">
+      <Filter>Kernel</Filter>
+    </ClInclude>
+    <ClInclude Include="xrCDB_ray_tri.h">
+      <Filter>Kernel</Filter>
+    </ClInclude>
+    <ClInclude Include="lewd_embree.h">
       <Filter>Kernel</Filter>
     </ClInclude>
     <ClInclude Include="OPC_AABB.h">

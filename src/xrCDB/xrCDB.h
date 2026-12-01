@@ -54,6 +54,9 @@ namespace CDB
 		IC u32 IDvert(u32 ID) { return verts[ID]; }
 	};
 
+	// LEWD EMBREE: per-model Embree state (lewd_embree.h). Only the level static model gets one.
+	struct lewd_embree_state;
+
 	// Build callback
 	typedef void __stdcall build_callback(Fvector* V, int Vcnt, TRI* T, int Tcnt, void* params);
 
@@ -81,6 +84,10 @@ namespace CDB
 		Fvector* verts;
 		int verts_count;
 	public:
+		// LEWD EMBREE: non-null only for the level static model (CObjectSpace::Create). Lives in the MODEL so
+		// every module that links xrCDB statically (xrEngine, xrGame, xrPhysics, ...) sees the same scene.
+		lewd_embree_state* lewd_embree;
+
 		MODEL();
 		~MODEL();
 
@@ -153,7 +160,11 @@ namespace CDB
 		~COLLIDER();
 
 		ICF void ray_options(u32 f) { ray_mode = f; }
+		ICF u32 ray_options_get() const { return ray_mode; } // LEWD
 		void ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range = 10000.f);
+		// LEWD EMBREE: the original OPCODE ray query, never routed through Embree (A/B reference path)
+		void ray_query_opcode(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir,
+		                      float r_range = 10000.f);
 
 		ICF void box_options(u32 f) { box_mode = f; }
 		void box_query(const MODEL* m_def, const Fvector& b_center, const Fvector& b_dim);
