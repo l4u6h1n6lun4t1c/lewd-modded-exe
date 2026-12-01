@@ -173,7 +173,7 @@ void ensure_shaders()
 		if (m < n)
 		{
 			const SLewdDebrisMaterial& M = g_lewd_debris.material(m);
-			s_shaders[m].create(M.shader, M.texture);
+			s_shaders[m].create(M.shader.c_str(), M.texture.c_str());
 		}
 	}
 	RImplementation.shader_option_skinning(prev_skinning);
