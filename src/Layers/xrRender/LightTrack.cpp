@@ -390,6 +390,9 @@ void CROS_impl::update_smooth(IRenderable* O)
 
 	float l_f = Device.fTimeDelta * ps_r2_lt_smooth;
 	clamp(l_f, 0.f, 1.f);
+	// LEWD: open-sky objects have constant light - no fade-in from the constructor's sun 0.2 / hemi 0.5 (a fresh
+	// piece or chunk rendered ~1-3 s darker than the intact house it replaced, AW t64)
+	if (lewd_sun_static == 1) l_f = 1.f;
 	float l_i = 1.f - l_f;
 	hemi_smooth = hemi_value * l_f + hemi_smooth * l_i;
 	sun_smooth = sun_value * l_f + sun_smooth * l_i;
