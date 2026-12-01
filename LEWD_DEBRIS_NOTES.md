@@ -169,7 +169,7 @@ local dir = vector():set(fwd):add(vector():set(n):mul(0.7)):add(vector():set(0, 
 lewd_debris.burst(p, dir, 4 + v * 0.8, count, "brick", 70 + 20 * k, 0.03, 0.35)
 -- a few big slabs, slower and higher (they tumble out of the hole)
 lewd_debris.burst(p, vector():set(n):add(vector():set(0, 0.6, 0)), 2 + v * 0.3, math.floor(4 + 10 * k),
-	"concrete", 60, 0.4, 0.9)
+	"concrete", 60, 0.25, 0.5)   -- 0.4-0.9 drew metre-wide grey plates lying flat in the bench (2026-12-01)
 -- plus dust + sparks particles at p (they hide the mesh swap; sparks are part of the look in every still)
 ```
 
@@ -178,7 +178,7 @@ HE shell impact on a wall (`n` = surface normal at the hit):
 ```lua
 local dir = vector():set(n):add(vector():set(0, 1.0, 0))     -- strong upward column
 lewd_debris.burst(hit_pos, dir, 22, math.random(300, 500), "concrete", 130, 0.03, 0.5)
-lewd_debris.burst(hit_pos, dir, 16, math.random(10, 20), "wood", 100, 0.5, 1.2)   -- long planks
+lewd_debris.burst(hit_pos, dir, 16, math.random(10, 20), "wood", 100, 0.2, 0.5)   -- planks (x2.6 long = 0.5-1.3 m)
 -- wooden houses: make the main burst "wood" (splinters); windows: "glass" 40..80, spread 90, 0.02..0.12
 ```
 
@@ -187,6 +187,20 @@ big events before the oldest/sleeping chunks are recycled. Raise it to 3000-4000
 
 Keep one burst per impact per material; several overlapping bursts in one frame are fine (queue), but every
 burst beyond the budget kills old chunks first.
+
+## Bench diagnostics
+
+- While chunks are alive the R4 draw logs once per second:
+  `LEWD DEBRIS alive N, drawn M, batches B, rejected R (per frame, avg of F), max size S m`.
+  `rejected` = chunks skipped because of NaN / size above 1.5 m / broken quaternion / a vertex outside the
+  chunk's reach (written as a zero-area slot, never as a stretched triangle). Should always be 0.
+- `lewd_debris.burst` clamps sizes to 1.5 m and logs `! lewd_debris.burst: size_min ... clamped` when a
+  caller passes more (cm instead of m, shifted arguments).
+- Big pieces are big: a size is the edge length before the class aspect, so wood 1.2 = a 3.1 m plank,
+  concrete 0.9 = a 0.9 x 0.7 x 0.8 m slab, metal 0.9 = a 0.9 m flat plate. Keep size_max <= 0.5 except
+  for a handful of hero pieces.
+- To check whether an artefact comes from debris at all: `lewd_debris_draw 0` (simulation keeps running,
+  nothing drawn) or `lewd_debris_clear`.
 
 ## Risks / unverified (no build, no game run in this session)
 

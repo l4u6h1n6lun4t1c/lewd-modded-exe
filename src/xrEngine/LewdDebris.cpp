@@ -83,9 +83,9 @@ IC void quat_axes(const float* q, Fvector& ax, Fvector& ay, Fvector& az)
 void set_material(SLewdDebrisMaterial& m, LPCSTR name, LPCSTR texture, LPCSTR shader, float tile, float ax, float ay,
                   float az, float restitution, float friction, float spin)
 {
-	m.name = name;
-	m.texture = texture;
-	m.shader = shader;
+	xr_strcpy(m.name, name);
+	xr_strcpy(m.texture, texture);
+	xr_strcpy(m.shader, shader);
 	m.tile = tile;
 	m.aspect.set(ax, ay, az);
 	m.restitution = restitution;
@@ -183,7 +183,7 @@ s32 CLewdDebris::material_id(LPCSTR name)
 	if (!name || !*name)
 		return -1;
 	for (u32 m = 0; m < m_material_count; ++m)
-		if (0 == stricmp(m_materials[m].name.c_str(), name))
+		if (0 == stricmp(m_materials[m].name, name))
 			return (s32)m;
 	return -1;
 }
@@ -203,14 +203,20 @@ u32 CLewdDebris::Burst(const Fvector& pos, const Fvector& dir, float speed, u32 
 	b.speed = clampr(speed, 0.f, 200.f);
 	b.count = _min(count, _min(k_max_per_burst, (u32)_max(ps_lewd_debris_max, 1)));
 	b.spread = deg2rad(clampr(spread_deg, 0.f, 360.f));
-	b.size_min = clampr(_min(size_min, size_max), 0.005f, 4.f);
-	b.size_max = clampr(_max(size_min, size_max), 0.005f, 4.f);
+	// sizes are metres; above 1.5 m is a caller bug (cm passed as m, arguments shifted) and would lie on the
+	// ground as big flat plates (metal/glass aspect), so clamp and say so
+	const float size_cap = float(MAX_SIZE_CM) * 0.01f;
+	if (size_min > size_cap || size_max > size_cap)
+		Msg("! lewd_debris.burst: size_min %.3f / size_max %.3f m above %.2f m, clamped (material [%s], count %u)",
+		    size_min, size_max, size_cap, material ? material : "", count);
+	b.size_min = clampr(_min(size_min, size_max), 0.005f, size_cap);
+	b.size_max = clampr(_max(size_min, size_max), 0.005f, size_cap);
 
 	AcquireSRWLockExclusive(&m_lock);
 	s32 mat = material_id(material);
 	if (mat < 0)
 	{
-		Msg("! lewd_debris.burst: unknown material [%s], using [%s]", material ? material : "", m_materials[0].name.c_str());
+		Msg("! lewd_debris.burst: unknown material [%s], using [%s]", material ? material : "", m_materials[0].name);
 		mat = 0;
 	}
 	b.material = (u8)mat;
@@ -408,6 +414,9 @@ void CLewdDebris::step(SLewdDebrisChunk& c, float h, const SLewdDebrisMaterial& 
 		quat_normalize(c.q);
 	}
 	c.avel.mul(1.f / (1.f + 0.3f * h));
+	const float w2 = c.avel.square_magnitude();
+	if (w2 > 60.f * 60.f) // impact tumble on tiny chunks: cap at 60 rad/s
+		c.avel.mul(60.f / _sqrt(w2));
 
 	c.flags &= u8(~SLewdDebrisChunk::ECF_CONTACT);
 	if (!(c.flags & SLewdDebrisChunk::ECF_PLANE))
@@ -512,7 +521,8 @@ void CLewdDebris::Update(float dt)
 	{
 		SLewdDebrisChunk& c = m_chunks[i];
 		c.age += dt;
-		if (c.age >= c.life || c.pos.y < floor_y || !_valid(c.pos))
+		if (c.age >= c.life || c.pos.y < floor_y || !_valid(c.pos) || !_valid(c.vel) || !_valid(c.avel) ||
+			!_valid(c.q[0] + c.q[1] + c.q[2] + c.q[3]) || !_valid(c.size))
 		{
 			c = m_chunks.back(); // swap-remove; order does not matter
 			m_chunks.pop_back();
