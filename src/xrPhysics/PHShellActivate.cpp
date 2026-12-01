@@ -224,6 +224,7 @@ void CPHShell::Deactivate()
 {
 	VERIFY(ph_world);
 	ph_world->NetRelcase(this);
+	lewd_oneway_forget(this); // LEWD oneway_contacts: drop a queued post-step release of this shell
 
 	if (m_pPhysicsShellAnimatorC)
 	{
