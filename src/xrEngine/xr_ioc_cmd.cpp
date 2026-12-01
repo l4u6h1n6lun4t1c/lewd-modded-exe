@@ -1132,6 +1132,7 @@ void CCC_Register()
 	CMD4(CCC_Float, "lewd_debris_fade", &ps_lewd_debris_fade, 0.f, 10.f);
 	CMD4(CCC_Float, "lewd_debris_hemi", &ps_lewd_debris_hemi, 0.f, 4.f);
 	CMD4(CCC_Float, "lewd_debris_sun", &ps_lewd_debris_sun, 0.f, 4.f);
+	CMD4(CCC_Integer, "lewd_debris_dbg", &ps_lewd_debris_dbg, 0, 1);
 	CMD1(CCC_LewdDebrisClear, "lewd_debris_clear");
 	CMD1(CCC_LewdDebrisTest, "lewd_debris_test");
 	CMD1(CCC_SaveCFG, "cfg_save");

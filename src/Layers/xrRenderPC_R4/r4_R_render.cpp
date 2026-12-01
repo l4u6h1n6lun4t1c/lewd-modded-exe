@@ -421,8 +421,8 @@ void CRender::Render()
 		r_dsgraph_render_graph(0);
 		r_dsgraph_render_lods(true, true);
 		if (Details) Details->Render();
-		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp)
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
+		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp): last G-buffer draw, after the terrain
 		Target->phase_scene_end();
 	}
 	else
@@ -522,8 +522,8 @@ void CRender::Render()
 		r_dsgraph_render_hud();
 		r_dsgraph_render_lods(true, true);
 		if (Details) Details->Render();
-		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp)
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
+		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp): last G-buffer draw, after the terrain
 		Target->phase_scene_end();
 	}
 
