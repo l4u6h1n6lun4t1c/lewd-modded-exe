@@ -45,7 +45,8 @@ Each frame (`IGame_Level::OnFrame`, dt = `Device.fTimeDelta`, 0 while paused):
 
 Spawn: direction uniform on a spherical cap (half angle = spread/2) around `dir`; speed * U(0.35, 1); spawn
 point scattered in a sphere of 1.5 * size_max around `pos`, the scatter direction also adds a radial
-velocity of speed * U(0.05, 0.25) (the crater throws everywhere a little); sizes biased small (u^2); random
+velocity of speed * U(0.05, 0.25) (the crater throws everywhere a little); sizes biased small (u^3: mostly
+small bits, a few big blocks, as in the reference stills); random
 orientation; spin 4-22 rad/s scaled by material and inverse size.
 
 Materials are hit/collide only with the **static level** CDB. Dynamic objects (the breaking house pieces,
@@ -108,11 +109,11 @@ Console (saved in user.ltx):
 | `lewd_debris_draw_dist` | 150 | m |
 | `lewd_debris_ray_interval` | 3 | frames between down rays per awake chunk |
 | `lewd_debris_ray_budget` | 400 | periodic + forward rays per frame (plane-less chunks get 2x + 64 more) |
-| `lewd_debris_life_min` / `_max` | 3 / 6 | s, per chunk random |
+| `lewd_debris_life_min` / `_max` | 3 / 7 | s, per chunk random |
 | `lewd_debris_fade` | 0.8 | s of shrink at the end of life |
 | `lewd_debris_hemi` / `_sun` | 0.6 / 0.75 | lighting terms (raise hemi if chunks look dark indoors... or lower it there) |
 | `lewd_debris_clear` | | drop all chunks |
-| `lewd_debris_test [n]` | 200 | brick burst 6 m in front of the camera, towards the camera and up |
+| `lewd_debris_test [n]` | 300 | brick burst 6 m in front of the camera, towards the camera, spread 80, 0.03-0.35 m |
 
 system.ltx section (optional, e.g. a `mod_system_*.ltx`; read once on the first burst):
 
@@ -135,7 +136,7 @@ local F = lewd_engine_features and lewd_engine_features() or {}
 if F.debris_burst then
 	-- full form: pos, dir, speed, count, material, spread_deg, size_min, size_max -> chunks queued
 	lewd_debris.burst(pos, dir, speed, count, "brick", 60, 0.04, 0.25)
-	-- short form: spread 60, sizes 0.04 .. 0.25
+	-- short form: spread 75, sizes 0.03 .. 0.3
 	lewd_debris.burst(pos, dir, speed, count, "concrete")
 	lewd_debris.count()            -- live + queued
 	lewd_debris.clear()
@@ -148,25 +149,41 @@ end
 
 ### AW / LL suggested calls
 
+Tuned against the owner's reference stills (2026-12-01, 14 frames of a tank ramming / shelling blocky
+brick and sandstone buildings):
+- **ram**: a very dense, low, wide fan of chunks thrown forward and sideways along the ground and spread over
+  10+ m, mostly small cube-like bits with a few big slabs (0.4-0.9 m), house-coloured (tan brick, light
+  concrete), sparks + dust at the contact. -> more chunks, wider and flatter cone, faster, wider size range,
+  plus a few large slow slabs as a second burst.
+- **HE**: a tall column - chunks and long planks thrown 10-30 m up and far out (some land in the water),
+  fireball and dust hide the core. -> high upward bias, 120-140 deg spread, plus a handful of big planks.
+
 Ram contact (car contact callback / house break), `v` = closing speed m/s, `p` = contact point,
 `n` = contact normal pointing out of the wall towards the tank, `fwd` = tank forward:
 
 ```lua
 local k = math.min(1, math.max(0, (v - 2) / 10))        -- 2 m/s nothing .. 12 m/s full
-local count = math.floor(60 + 140 * k)                 -- 60 .. 200
-local dir = vector():set(fwd):mul(0.6):add(n):add(vector():set(0, 0.5, 0))  -- forward, out and up
-lewd_debris.burst(p, dir, 2 + v * 0.6, count, "brick", 50 + 20 * k, 0.04, 0.25)
--- plus a dust/spark particle at p (hides the mesh swap)
+local count = math.floor(150 + 250 * k)                -- 150 .. 400 (refs are much denser than 200)
+-- mostly forward (the tank pushes through) and out of the wall, only a little up: a low wide fan
+local dir = vector():set(fwd):add(vector():set(n):mul(0.7)):add(vector():set(0, 0.25, 0))
+lewd_debris.burst(p, dir, 4 + v * 0.8, count, "brick", 70 + 20 * k, 0.03, 0.35)
+-- a few big slabs, slower and higher (they tumble out of the hole)
+lewd_debris.burst(p, vector():set(n):add(vector():set(0, 0.6, 0)), 2 + v * 0.3, math.floor(4 + 10 * k),
+	"concrete", 60, 0.4, 0.9)
+-- plus dust + sparks particles at p (they hide the mesh swap; sparks are part of the look in every still)
 ```
 
 HE shell impact on a wall (`n` = surface normal at the hit):
 
 ```lua
-local dir = vector():set(n):add(vector():set(0, 0.3, 0))
-lewd_debris.burst(hit_pos, dir, 14, math.random(200, 400), "concrete", 120, 0.03, 0.3)
--- wooden houses: a second smaller burst "wood" 60..120 chunks, sizes 0.05..0.4 (splinters)
--- windows: "glass" 40..80, spread 90, sizes 0.02..0.12
+local dir = vector():set(n):add(vector():set(0, 1.0, 0))     -- strong upward column
+lewd_debris.burst(hit_pos, dir, 22, math.random(300, 500), "concrete", 130, 0.03, 0.5)
+lewd_debris.burst(hit_pos, dir, 16, math.random(10, 20), "wood", 100, 0.5, 1.2)   -- long planks
+-- wooden houses: make the main burst "wood" (splinters); windows: "glass" 40..80, spread 90, 0.02..0.12
 ```
+
+Budget: one ram is up to ~410 chunks and one HE hit up to ~520, so `lewd_debris_max` 2000 holds about four
+big events before the oldest/sleeping chunks are recycled. Raise it to 3000-4000 if a fight looks sparse.
 
 Keep one burst per impact per material; several overlapping bursts in one frame are fine (queue), but every
 burst beyond the budget kills old chunks first.
@@ -192,5 +209,5 @@ burst beyond the budget kills old chunks first.
   for longer. Forward rays are per frame, not per substep, so at < 30 fps very fast small chunks can still
   slip through thin walls.
 - **Collision is static only** (see above). Chunks fall through dynamic floors (e.g. a dynamic bridge).
-- Reference stills (`D:\Meine Ablage\AW destruction refs 2026-12-01\`) were not found on disk when this was
-  written; defaults are tuned from the description (dense brick bursts, 3-6 s life).
+- Defaults retuned after looking at the reference stills (see AW / LL section). The stills show sparks and a
+  thick dust cloud in every frame; those are particle work for the caller, not part of this system.

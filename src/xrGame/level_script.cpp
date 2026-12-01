@@ -3018,7 +3018,7 @@ static ::luabind::object lewd_embree_ab_ray_lua(lua_State* L, const Fvector& sta
 
 // LEWD debris burst (xrEngine/LewdDebris.h): visual-only chunks, no physics objects, no net state.
 // lewd_debris.burst(pos, dir, speed, count, material, spread_deg, size_min, size_max) -> chunks queued
-// lewd_debris.burst(pos, dir, speed, count, material) -> spread 60 deg, sizes 0.04 .. 0.25 m
+// lewd_debris.burst(pos, dir, speed, count, material) -> spread 75 deg, sizes 0.03 .. 0.3 m
 // lewd_debris.count() / lewd_debris.clear() / lewd_debris.has_material(name)
 #include "../xrEngine/LewdDebris.h"
 
@@ -3031,7 +3031,7 @@ static u32 lewd_debris_burst(const Fvector& pos, const Fvector& dir, float speed
 
 static u32 lewd_debris_burst5(const Fvector& pos, const Fvector& dir, float speed, int count, LPCSTR material)
 {
-	return lewd_debris_burst(pos, dir, speed, count, material, 60.f, 0.04f, 0.25f);
+	return lewd_debris_burst(pos, dir, speed, count, material, 75.f, 0.03f, 0.3f);
 }
 
 static u32 lewd_debris_count() { return g_lewd_debris.Count(); }

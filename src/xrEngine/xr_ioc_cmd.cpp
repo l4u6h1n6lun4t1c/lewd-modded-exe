@@ -491,12 +491,12 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		int count = atoi(args);
-		if (count <= 0) count = 200;
+		if (count <= 0) count = 300;
 		Fvector p, d;
 		p.mad(Device.vCameraPosition, Device.vCameraDirection, 6.f);
 		d.set(Device.vCameraDirection).invert();
-		d.y += 0.6f;
-		const u32 n = g_lewd_debris.Burst(p, d, 9.f, (u32)count, "brick", 70.f, 0.04f, 0.25f);
+		d.y += 0.3f;
+		const u32 n = g_lewd_debris.Burst(p, d, 11.f, (u32)count, "brick", 80.f, 0.03f, 0.35f);
 		Msg("lewd_debris_test: %u chunks queued, %u total", n, g_lewd_debris.Count());
 	}
 };
