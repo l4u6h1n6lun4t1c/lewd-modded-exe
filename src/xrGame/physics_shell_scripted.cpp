@@ -163,6 +163,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 	lewd_engine_feature_add("ignore_light"); // LEWD B1+ ignore_light
 	lewd_engine_feature_add("oneway_contacts"); // LEWD oneway hull contacts
 	lewd_engine_feature_add("oneway_fixed_release"); // v2: fixed pushed pieces released post-step + stats
+	lewd_engine_feature_add("oneway_chunks"); // v3: set_oneway_candidate alias, chunks inherit oneway_pushed
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
@@ -238,6 +239,9 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 		.def("get_oneway_pusher", &cphysics_shell_scripted::get_oneway_pusher)
 		.def("set_oneway_pushed", &cphysics_shell_scripted::set_oneway_pushed)
 		.def("get_oneway_pushed", &cphysics_shell_scripted::get_oneway_pushed)
+		// alias used by LEWD Levels for live pieces (same flag as oneway_pushed)
+		.def("set_oneway_candidate", &cphysics_shell_scripted::set_oneway_pushed)
+		.def("get_oneway_candidate", &cphysics_shell_scripted::get_oneway_pushed)
 
 		// LEWD B6: centre of mass / mass
 		.def("set_mass_center", &cphysics_shell_scripted::set_mass_center)
