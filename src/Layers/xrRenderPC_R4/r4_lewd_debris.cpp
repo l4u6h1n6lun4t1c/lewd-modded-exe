@@ -173,7 +173,7 @@ void ensure_shaders()
 		if (m < n)
 		{
 			const SLewdDebrisMaterial& M = g_lewd_debris.material(m);
-			s_shaders[m].create(M.shader.c_str(), M.texture.c_str());
+			s_shaders[m].create(M.shader, M.texture);
 		}
 	}
 	RImplementation.shader_option_skinning(prev_skinning);
@@ -206,11 +206,47 @@ IC void rot(const Fvector& ax, const Fvector& ay, const Fvector& az, const Fvect
 	o.z = ax.z * v.x + ay.z * v.y + az.z * v.z;
 }
 
-// write one chunk: 24 vertices, 36 indices (local to the batch)
-void emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float fade, SDebrisVert* V, u16* I,
+// a chunk the draw may use: finite, sane size and a unit-ish quaternion
+bool chunk_drawable(const SLewdDebrisChunk& c)
+{
+	if (!_valid(c.pos) || !_valid(c.size) || c.size <= 0.f || c.size > float(CLewdDebris::MAX_SIZE_CM) * 0.01f)
+		return false;
+	const float qq = c.q[0] * c.q[0] + c.q[1] * c.q[1] + c.q[2] * c.q[2] + c.q[3] * c.q[3];
+	return _valid(qq) && qq > 0.5f && qq < 1.5f;
+}
+
+// all 24 vertices collapsed onto one point: zero-area triangles, nothing rasterised, the batch layout
+// (24 verts / 36 indices per slot) stays intact
+void emit_degenerate(const Fvector& at, SDebrisVert* V, u16* I, u16 vbase)
+{
+	for (int j = 0; j < TV; ++j)
+	{
+		SDebrisVert& o = V[j];
+		o.P[0] = at.x;
+		o.P[1] = at.y;
+		o.P[2] = at.z;
+		o.P[3] = 1.f;
+		o.N = o.T = o.B = color_rgba(128, 255, 128, 0);
+		o.tc[0] = o.tc[1] = 0.f;
+	}
+	for (int k = 0; k < TI; ++k)
+		I[k] = vbase;
+}
+
+// write one chunk: 24 vertices, 36 indices (local to the batch). Returns false (and writes a degenerate
+// slot) when any vertex comes out non-finite or farther from the chunk centre than the chunk can reach.
+bool emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float fade, SDebrisVert* V, u16* I,
                 u16 vbase)
 {
+	if (!chunk_drawable(c) || !_valid(fade))
+	{
+		emit_degenerate(_valid(c.pos) ? c.pos : Device.vCameraPosition, V, I, vbase);
+		return false;
+	}
 	const STemplate& T = s_templates[c.seed % VARIANTS];
+	// template corners are within ~0.75 of the unit cube centre; any vertex beyond this is a bug
+	const float reach = c.size * _max(M.aspect.x, _max(M.aspect.y, M.aspect.z)) * 1.5f + 0.01f;
+	const float reach2 = reach * reach;
 	Fvector ax, ay, az;
 	quat_axes(c.q, ax, ay, az);
 
@@ -230,6 +266,11 @@ void emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float f
 
 		tmp.set(tv.p.x * S.x, tv.p.y * S.y, tv.p.z * S.z);
 		rot(ax, ay, az, tmp, p);
+		if (!_valid(p) || p.square_magnitude() > reach2)
+		{
+			emit_degenerate(c.pos, V, I, vbase);
+			return false;
+		}
 		p.add(c.pos);
 
 		tmp.set(tv.n.x * Si.x, tv.n.y * Si.y, tv.n.z * Si.z); // normal: inverse-transpose of the scale
@@ -255,17 +296,45 @@ void emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float f
 	}
 	for (int k = 0; k < TI; ++k)
 		I[k] = u16(vbase + T.i[k]);
+	return true;
+}
+
+// once-per-second bench log while chunks are alive
+u32 s_log_time = 0;
+u32 s_stat_drawn = 0, s_stat_batches = 0, s_stat_rejected = 0, s_stat_frames = 0;
+
+void debris_log(u32 alive)
+{
+	if (!alive)
+	{
+		s_stat_drawn = s_stat_batches = s_stat_rejected = s_stat_frames = 0;
+		return;
+	}
+	if (Device.dwTimeGlobal < s_log_time)
+		return;
+	s_log_time = Device.dwTimeGlobal + 1000;
+	float max_size = 0.f;
+	for (const SLewdDebrisChunk& c : g_lewd_debris.chunks())
+		if (_valid(c.size) && c.size > max_size) max_size = c.size;
+	const u32 f = _max(s_stat_frames, 1u);
+	Msg("LEWD DEBRIS alive %u, drawn %u, batches %u, rejected %u (per frame, avg of %u), max size %.2f m",
+	    alive, s_stat_drawn / f, s_stat_batches / f, s_stat_rejected / f, s_stat_frames, max_size);
+	s_stat_drawn = s_stat_batches = s_stat_rejected = s_stat_frames = 0;
 }
 } // namespace
 
-// main view, deferred G-buffer pass (r4_R_render.cpp, after the detail objects)
+// main view, deferred G-buffer pass (r4_R_render.cpp, after the detail objects). Never in a shadow /
+// smap pass: the call sits only in the PHASE_NORMAL scene path and is guarded here as well.
 void lewd_debris_render()
 {
-	if (!ps_lewd_debris_draw || !g_pGameLevel)
+	if (!g_pGameLevel || RImplementation.phase != CRender::PHASE_NORMAL)
 		return;
 	const xr_vector<SLewdDebrisChunk>& chunks = g_lewd_debris.chunks();
-	if (chunks.empty())
+	const u32 alive = chunks.size();
+	debris_log(alive);
+	if (!alive || !ps_lewd_debris_draw)
 		return;
+	++s_stat_frames;
 
 	PIX_EVENT(LEWD_DEBRIS);
 	build_templates();
@@ -307,12 +376,18 @@ void lewd_debris_render()
 			const SLewdDebrisChunk& c = chunks[i];
 			if (c.material != m)
 				continue;
+			if (!chunk_drawable(c)) // NaN / huge / broken quaternion: never reaches the vertex buffer
+			{
+				++s_stat_rejected;
+				continue;
+			}
 			if (c.pos.distance_to_sqr(cam) > dist2)
 				continue;
 			Fvector ctr = c.pos;
 			if (!RImplementation.ViewBase.testSphere_dirty(ctr, c.size * rmul))
 				continue;
-			if (c.fade(fade_time) <= 0.01f)
+			const float fd = c.fade(fade_time);
+			if (!_valid(fd) || fd <= 0.01f)
 				continue;
 			s_visible.push_back(i);
 		}
@@ -328,7 +403,10 @@ void lewd_debris_render()
 			for (u32 k = 0; k < nb; ++k)
 			{
 				const SLewdDebrisChunk& c = chunks[s_visible[first + k]];
-				emit_chunk(c, M, c.fade(fade_time), V + k * TV, I + k * TI, u16(k * TV));
+				if (emit_chunk(c, M, c.fade(fade_time), V + k * TV, I + k * TI, u16(k * TV)))
+					++s_stat_drawn;
+				else
+					++s_stat_rejected;
 			}
 			RCache.Index.Unlock(nb * TI);
 			RCache.Vertex.Unlock(nb * TV, stride);
@@ -350,6 +428,7 @@ void lewd_debris_render()
 				RCache.Render(D3DPT_TRIANGLELIST, v_off, 0, nb * TV, i_off, nb * 12);
 			}
 			RCache.stat.r.s_dynamic.add(nb * TV);
+			++s_stat_batches;
 		}
 	}
 	RCache.set_CullMode(CULL_CCW);
