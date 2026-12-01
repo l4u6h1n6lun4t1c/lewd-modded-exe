@@ -23,6 +23,7 @@ extern CPHWorld* ph_world;
 ///////////////////////////////////////////////////////////////////
 
 #include "ExtendedGeom.h"
+#include "iPhysicsShellHolder.h" // LEWD oneway_contacts: geom owner -> shell
 //union dInfBytes dInfinityValue = {{0,0,0x80,0x7f}};
 //PhysicsStepTimeCallback		*physics_step_time_callback				= 0;
 
@@ -106,7 +107,7 @@ IC void add_contact_body_effector(dBodyID body, const dContact& c, SGameMtl* mat
 //  - fixed pushed body (FixBody: huge mass = a wall) or no body: no joint at all; the shell is queued and released
 //    right after this physics step (lewd_oneway_process_releases, called from CPHWorld::Step), with at least the
 //    hull's normal speed. Object callbacks (B2 car contact callback) have already run on the original contact.
-static SLewdOnewayStats g_lewd_oneway_stats = {0, 0, 0, 0};
+static SLewdOnewayStats g_lewd_oneway_stats = {};
 
 XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out) { out = g_lewd_oneway_stats; }
 XRPHYSICS_API void lewd_oneway_stats_reset() { ZeroMemory(&g_lewd_oneway_stats, sizeof(g_lewd_oneway_stats)); }
@@ -175,27 +176,66 @@ struct SLewdOnewayPair
 	bool pushed_is_g1;
 };
 
+int g_lewd_oneway_site = 0;
+
+// geom -> owner shell -> the CPHObject carrying the LEWD flags. usr_data->ph_object is NULL for the geoms of
+// ordinary shells (only CPHShell::AddTracedGeom sets it), so the owner object's shell comes first; ph_object is
+// the fallback. Wheels are elements of the car shell, so they resolve to the hull shell too.
+static IC CPHObject* lewd_oneway_flag_object(dxGeomUserData* ud)
+{
+	if (!ud)
+		return 0;
+	if (ud->ph_ref_object)
+	{
+		CPhysicsShell* sh = ud->ph_ref_object->ObjectPPhysicsShell();
+		if (sh)
+			return sh->lewd_ph_object();
+	}
+	return ud->ph_object;
+}
+
+static void lewd_oneway_count_site()
+{
+	static bool s_logged[3] = {false, false, false};
+	static const char* s_names[3] = {"CollideIntoGroup (other caller)", "CollideIntoGroup via CPHObject::CollideDynamics",
+	                                 "CollideIntoGroup via CPHObject::Collide ray motions"};
+	const int site = (g_lewd_oneway_site == 1 || g_lewd_oneway_site == 2) ? g_lewd_oneway_site : 0;
+	if (site == 1) ++g_lewd_oneway_stats.site_dynamic;
+	else if (site == 2) ++g_lewd_oneway_stats.site_raymotion;
+	else ++g_lewd_oneway_stats.site_other;
+	if (!s_logged[site])
+	{
+		s_logged[site] = true;
+		Msg("LEWD oneway: first pusher/pushed contact via %s", s_names[site]);
+	}
+}
+
+// the ONE one-way decision for an object-object contact (every shell-vs-shell contact joint is made in
+// CollideIntoGroup; the other dJointCreateContact sites are characters, camera, activation and static geometry)
 static IC bool lewd_oneway_pair(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomID g1, dGeomID g2, SLewdOnewayPair& p)
 {
-	if (!ud1 || !ud2 || !ud1->ph_object || !ud2->ph_object || ud1->ph_object == ud2->ph_object)
+	CPHObject* o1 = lewd_oneway_flag_object(ud1);
+	CPHObject* o2 = lewd_oneway_flag_object(ud2);
+	if (!o1 || !o2 || o1 == o2)
 		return false;
-	if (ud1->ph_object->lewd_oneway_pusher && ud2->ph_object->lewd_oneway_pushed)
+	if (o1->lewd_oneway_pusher && o2->lewd_oneway_pushed)
 	{
 		p.pusher_body = dGeomGetBody(g1);
 		p.pushed_body = dGeomGetBody(g2);
-		p.pushed_obj = ud2->ph_object;
+		p.pushed_obj = o2;
 		p.pushed_is_g1 = false;
-		return true;
 	}
-	if (ud2->ph_object->lewd_oneway_pusher && ud1->ph_object->lewd_oneway_pushed)
+	else if (o2->lewd_oneway_pusher && o1->lewd_oneway_pushed)
 	{
 		p.pusher_body = dGeomGetBody(g2);
 		p.pushed_body = dGeomGetBody(g1);
-		p.pushed_obj = ud1->ph_object;
+		p.pushed_obj = o1;
 		p.pushed_is_g1 = true;
-		return true;
 	}
-	return false;
+	else
+		return false;
+	lewd_oneway_count_site();
+	return true;
 }
 
 // ODE pushes body1 along +normal, so n (hull -> piece) is the contact normal when the piece is g1, else negated.

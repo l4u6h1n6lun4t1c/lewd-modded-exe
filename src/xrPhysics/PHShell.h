@@ -142,6 +142,7 @@ public:
 	virtual bool lewd_get_oneway_pusher() { return lewd_oneway_pusher; }
 	virtual void lewd_set_oneway_pushed(bool v) { lewd_oneway_pushed = v; }
 	virtual bool lewd_get_oneway_pushed() { return lewd_oneway_pushed; }
+	virtual CPHObject* lewd_ph_object() { return this; }
 	virtual bool lewd_body_fixed(dBodyID body);
 	virtual u32 lewd_release_fixed_push(dBodyID body, const Fvector& n, float vn);
 

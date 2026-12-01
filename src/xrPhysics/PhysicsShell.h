@@ -10,6 +10,7 @@
 class CPhysicsJoint;
 class CPhysicsElement;
 class CPhysicsShell;
+class CPHObject;
 class CPHFracture;
 class CPHJointDestroyInfo;
 class CODEGeom;
@@ -223,6 +224,10 @@ struct SLewdOnewayStats
 	u32 fixed_releases; // fixed pushed shells released after a step
 	u32 skipped_hull_reactions; // pusher x pushed contacts that would have acted on the hull (all of them)
 	u32 fixed_skipped; // of those: contacts with a fixed / bodyless pushed piece, no joint at all
+	// pusher x pushed pairs seen per contact path (CollideIntoGroup caller)
+	u32 site_dynamic; // CPHObject::CollideDynamics -> NearCallback (shell vs shell)
+	u32 site_raymotion; // CPHObject::Collide ray motions (traced fast geoms) -> NearCallback
+	u32 site_other; // any other caller of NearCallback / CollideIntoGroup
 };
 XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out);
 XRPHYSICS_API void lewd_oneway_stats_reset();
@@ -382,6 +387,10 @@ public:
 	virtual bool lewd_get_oneway_pusher() = 0;
 	virtual void lewd_set_oneway_pushed(bool v) = 0;
 	virtual bool lewd_get_oneway_pushed() = 0;
+	// the CPHObject that carries this shell's LEWD flags (CPHShell: itself). Geoms of ordinary shells have
+	// usr_data->ph_object == NULL (only traced geoms get it), so contact code resolves geom -> ph_ref_object ->
+	// ObjectPPhysicsShell() -> lewd_ph_object().
+	virtual CPHObject* lewd_ph_object() = 0;
 	virtual bool isFractured() = 0;
 	virtual CPHShellSplitterHolder* SplitterHolder() = 0;
 	virtual void SplitterHolderActivate() = 0;
