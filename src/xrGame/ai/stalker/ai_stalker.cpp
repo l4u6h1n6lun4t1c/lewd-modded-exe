@@ -1038,6 +1038,10 @@ void CAI_Stalker::UpdateCL()
 #if XRCORE_PROFILER == PROFILER_OPTICK
 	++g_prof_stalker_updates;
 #endif
+#ifdef HOLDERCUSTOM_NEW
+	if (!g_Alive())
+		CCar::crew_blast_tick(this); // LEWD vehicle crew: capped launch of crew killed by their car's explosion
+#endif
 	{
 		{
 			VERIFY2(PPhysicsShell()||getEnabled(), *cName());

@@ -930,6 +930,8 @@ public:
 		u32 until; // Device.dwTimeGlobal limit
 		bool vel_applied;
 		u32 over_since; // 0 = within limits; else time the force / distance limit was first exceeded
+		bool anchor_set; // anchor = pelvis position at death in seat-bone space (else the seat foot point)
+		Fvector anchor;
 	};
 
 	// Lua
@@ -948,6 +950,7 @@ public:
 	void crew_on_npc_detach(CAI_Stalker* npc); // called by CAI_Stalker::detach_Holder
 	void crew_on_npc_before_die(CAI_Stalker* npc); // called by CAI_Stalker::Die before the ragdoll
 	SCrewSeat* crew_find(u16 npc_id);
+	static void crew_blast_tick(CAI_Stalker* npc); // dead crew after the car blew up: cap the launch (CAI_Stalker::UpdateCL)
 	const xr_vector<SCrewSeat>& crew() const { return m_crew; }
 
 private:
