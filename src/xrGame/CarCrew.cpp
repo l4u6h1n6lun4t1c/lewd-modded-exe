@@ -157,8 +157,14 @@ void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
 	if (cps && cps->movement())
 	{
 		CPHMovementControl* mvm = cps->movement();
-		mvm->SetPosition(W.c);
+		// take 9: collision_disable only hides the capsule from OTHER objects' broadphase queries; the capsule's own
+		// Collide still found the hull it sits in and pushed it (hull jumps at boarding, drag held the Tigr at 9 km/h).
+		// Freeze takes it out of the physics world (as level load / save do); re-applied every frame because any
+		// character Enable/activate unfreezes it. Unfrozen again on detach and before death (Destroy asserts on frozen).
+		mvm->SetPosition(W.c); // a frozen body can still be placed
 		mvm->SetVelocity(Fvector().set(0.f, 0.f, 0.f));
+		mvm->CollisionEnable(FALSE);
+		mvm->Freeze();
 		// the parked capsule is teleported every frame: the movement code reads that as crash speed and the stalker's
 		// CMovementManager::apply_collision_hit killed seated crew at ~28 km/h (bench take 3). No contact damage on a seat.
 		mvm->BlockDamageSet(4);
@@ -465,6 +471,10 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	SCrewSeat* s = crew_find(npc->ID());
 	if (!s)
 		return;
+	// the ragdoll is made from the character: it must not be frozen (CPHSimpleCharacter::Destroy asserts)
+	CCharacterPhysicsSupport* cps0 = npc->character_physics_support();
+	if (cps0 && cps0->movement())
+		cps0->movement()->UnFreeze();
 	if (s->hidden)
 	{
 		// hidden crew: the body comes out at the exit point (a ragdoll inside the hull would fight it)
@@ -495,6 +505,8 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
+	if (mvm)
+		mvm->UnFreeze();
 
 	if (!npc->g_Alive())
 	{
