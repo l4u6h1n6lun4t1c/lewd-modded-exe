@@ -83,9 +83,9 @@ IC void quat_axes(const float* q, Fvector& ax, Fvector& ay, Fvector& az)
 void set_material(SLewdDebrisMaterial& m, LPCSTR name, LPCSTR texture, LPCSTR shader, float tile, float ax, float ay,
                   float az, float restitution, float friction, float spin)
 {
-	xr_strcpy(m.name, name);
-	xr_strcpy(m.texture, texture);
-	xr_strcpy(m.shader, shader);
+	m.name = name;
+	m.texture = texture;
+	m.shader = shader;
 	m.tile = tile;
 	m.aspect.set(ax, ay, az);
 	m.restitution = restitution;
@@ -183,7 +183,7 @@ s32 CLewdDebris::material_id(LPCSTR name)
 	if (!name || !*name)
 		return -1;
 	for (u32 m = 0; m < m_material_count; ++m)
-		if (0 == stricmp(m_materials[m].name, name))
+		if (0 == stricmp(m_materials[m].name.c_str(), name))
 			return (s32)m;
 	return -1;
 }
@@ -210,7 +210,7 @@ u32 CLewdDebris::Burst(const Fvector& pos, const Fvector& dir, float speed, u32 
 	s32 mat = material_id(material);
 	if (mat < 0)
 	{
-		Msg("! lewd_debris.burst: unknown material [%s], using [%s]", material ? material : "", m_materials[0].name);
+		Msg("! lewd_debris.burst: unknown material [%s], using [%s]", material ? material : "", m_materials[0].name.c_str());
 		mat = 0;
 	}
 	b.material = (u8)mat;
