@@ -82,6 +82,15 @@ void CCar::crew_seat_world(const SCrewSeat& s, Fmatrix& out)
 	out.mul_43(XFORM(), seat);
 }
 
+static void crew_bone_world(CCar* car, u16 bone, Fmatrix& out)
+{
+	IKinematics* K = smart_cast<IKinematics*>(car->Visual());
+	if (K && bone != BI_NONE)
+		out.mul_43(car->XFORM(), K->LL_GetTransform(bone));
+	else
+		out.set(car->XFORM());
+}
+
 Fvector CCar::crew_point_vel(const Fvector& world_point)
 {
 	Fvector v;
@@ -254,12 +263,23 @@ void CCar::crew_belts_update()
 				pel = body->get_ElementByStoreOrder(0);
 			if (pel)
 			{
-				SCrewSeat tmp;
-				tmp.bone = b.bone;
-				tmp.off_pos = b.off_pos;
-				tmp.off_hpb.set(0.f, 0.f, 0.f);
 				Fmatrix W;
-				crew_seat_world(tmp, W);
+				if (b.anchor_set)
+				{
+					// hold the pelvis where it was at death, carried with the seat bone
+					Fmatrix BW;
+					crew_bone_world(this, b.bone, BW);
+					W.identity();
+					BW.transform_tiny(W.c, b.anchor);
+				}
+				else
+				{
+					SCrewSeat tmp;
+					tmp.bone = b.bone;
+					tmp.off_pos = b.off_pos;
+					tmp.off_hpb.set(0.f, 0.f, 0.f);
+					crew_seat_world(tmp, W);
+				}
 
 				Fvector pos = pel->mass_Center();
 				Fvector v_el, v_car;
@@ -490,6 +510,22 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 			b.until = Device.dwTimeGlobal + (b.break_force > 0.f ? crew_belt_max_time : 2000);
 			b.vel_applied = false;
 			b.over_since = 0;
+			b.anchor_set = false;
+			b.anchor.set(0.f, 0.f, 0.f);
+			// take 7: the seat foot point is ~1 m below a standing gunner's pelvis -> released at once. Anchor = the
+			// pelvis at death (seat pose, before the ragdoll moves), in seat-bone space so it rides with the car.
+			IKinematics* NK = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;
+			const u16 pid = NK ? NK->LL_BoneID("bip01_pelvis") : BI_NONE;
+			if (NK && pid != BI_NONE)
+			{
+				Fmatrix PW;
+				PW.mul_43(npc->XFORM(), NK->LL_GetTransform(pid));
+				Fmatrix BW, inv;
+				crew_bone_world(this, s.bone, BW);
+				inv.invert(BW);
+				inv.transform_tiny(b.anchor, PW.c);
+				b.anchor_set = true;
+			}
 			m_crew_belts.push_back(b);
 		}
 		crew_processing_check();
@@ -539,15 +575,95 @@ u16 CCar::crew_killer_id(CObject* who)
 	return ID();
 }
 
+// crew killed by their car's explosion: the blast throws ragdolls 12-21 m up (take 7). For a short window after the
+// kill the launch is capped: up to 2..6 m/s up and 2..7 m/s sideways, less the farther the body is from the blast.
+// The car itself may be gone by then, so the list is static and ticked by the dead stalker (CAI_Stalker::UpdateCL).
+struct SCrewBlast
+{
+	u32 until;
+	Fvector center;
+	bool logged;
+};
+static xr_map<u16, SCrewBlast>& crew_blasts()
+{
+	static xr_map<u16, SCrewBlast> m;
+	return m;
+}
+static const u32 crew_blast_window = 2500; // ms after the kill
+
+void CCar::crew_blast_tick(CAI_Stalker* npc)
+{
+	xr_map<u16, SCrewBlast>& m = crew_blasts();
+	if (m.empty() || !npc)
+		return;
+	xr_map<u16, SCrewBlast>::iterator it = m.find(npc->ID());
+	if (it == m.end())
+		return;
+	SCrewBlast& b = it->second;
+	if (Device.dwTimeGlobal > b.until)
+	{
+		m.erase(it);
+		return;
+	}
+	CPhysicsShell* sh = npc->PPhysicsShell();
+	if (!sh || !sh->isActive())
+		return;
+	CPhysicsElement* e = sh->get_Element("bip01_pelvis");
+	if (!e)
+		e = sh->get_ElementByStoreOrder(0);
+	if (!e)
+		return;
+	Fvector p = e->mass_Center();
+	Fvector v;
+	e->GetPointVel(v, p);
+	Fvector d;
+	d.sub(p, b.center);
+	const float k = clampr(1.f - d.magnitude() / 10.f, 0.2f, 1.f);
+	const float vup = 2.f + 4.f * k, vh = 2.f + 5.f * k;
+	Fvector h;
+	h.set(v.x, 0.f, v.z);
+	const float hm = h.magnitude();
+	bool capped = false;
+	if (v.y > vup)
+	{
+		v.y = vup;
+		capped = true;
+	}
+	if (hm > vh)
+	{
+		h.mul(vh / hm);
+		v.x = h.x;
+		v.z = h.z;
+		capped = true;
+	}
+	if (capped)
+	{
+		sh->set_LinearVel(v);
+		if (!b.logged)
+		{
+			Msg("[LEWD crew] blast launch of %d capped (%.1f m from the blast, max up %.1f side %.1f m/s)", npc->ID(),
+			    d.magnitude(), vup, vh);
+			b.logged = true;
+		}
+	}
+}
+
 void CCar::crew_kill_all(u16 who_id)
 {
 	m_crew_belts.clear();
+	Fvector center = XFORM().c;
+	center.y += 1.f;
 	for (SCrewSeat& s : m_crew)
 	{
 		CAI_Stalker* npc = crew_stalker_by_id(s.npc_id);
 		if (!npc || !npc->g_Alive() || s.dying)
 			continue;
 		s.dying = true;
+		SCrewBlast bl;
+		bl.until = Device.dwTimeGlobal + crew_blast_window;
+		bl.center = center;
+		bl.logged = false;
+		crew_blasts()[s.npc_id] = bl;
 		npc->KillEntity(who_id);
 	}
 }
