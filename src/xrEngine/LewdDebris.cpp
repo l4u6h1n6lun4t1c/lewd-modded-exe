@@ -14,7 +14,7 @@ ENGINE_API float ps_lewd_debris_draw_dist = 150.f;
 ENGINE_API int ps_lewd_debris_ray_interval = 3;
 ENGINE_API int ps_lewd_debris_ray_budget = 400;
 ENGINE_API float ps_lewd_debris_life_min = 3.f;
-ENGINE_API float ps_lewd_debris_life_max = 6.f;
+ENGINE_API float ps_lewd_debris_life_max = 7.f;
 ENGINE_API float ps_lewd_debris_fade = 0.8f;
 ENGINE_API float ps_lewd_debris_hemi = 0.6f;
 ENGINE_API float ps_lewd_debris_sun = 0.75f;
@@ -318,9 +318,10 @@ void CLewdDebris::spawn(const SBurst& b)
 		const float spd = b.speed * g_rnd.f(0.35f, 1.f);
 		c.vel.set(d).mul(spd).mad(off, b.speed * g_rnd.f(0.05f, 0.25f));
 
-		// small chunks are more common than big ones
+		// small chunks dominate, a few big slabs (reference stills: a dense cloud of fist-sized bits with
+		// the odd 0.3+ m block, so the distribution is u^3 over a wide min..max range)
 		const float u = g_rnd.f01();
-		c.size = b.size_min + (b.size_max - b.size_min) * u * u;
+		c.size = b.size_min + (b.size_max - b.size_min) * u * u * u;
 
 		c.q[0] = g_rnd.f(-1.f, 1.f);
 		c.q[1] = g_rnd.f(-1.f, 1.f);
