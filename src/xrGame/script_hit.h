@@ -25,6 +25,10 @@ public:
 	int m_tHitType;
 	u16 m_tpWeaponID;
 	u32 bulletId;
+	// LEWD hit_world_point: world impact point set from Lua (hit:set_world_point(v)); game_object:hit() then
+	// sends it in the hit's bone space (root bone when the hit has no valid bone). Unset = vanilla.
+	Fvector m_lewd_world_point;
+	bool m_lewd_has_world_point;
 
 public:
 	IC CScriptHit();
@@ -33,6 +37,8 @@ public:
 	virtual ~CScriptHit();
 	IC LPCSTR get_bone_name() const;
 	IC void set_bone_name(LPCSTR bone_name);
+	IC void set_world_point(const Fvector& p);
+	IC void clear_world_point();
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
