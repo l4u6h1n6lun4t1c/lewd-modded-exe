@@ -132,6 +132,12 @@ void CRender::level_Unload()
 	//*** Details
 	Details->Unload();
 
+	//*** LEWD debris burst shaders (r4_lewd_debris.cpp)
+	{
+		extern void lewd_debris_render_release();
+		lewd_debris_render_release();
+	}
+
 	//*** Sectors
 	// 1.
 	xr_delete(rmPortals);
