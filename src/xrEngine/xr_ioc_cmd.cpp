@@ -16,6 +16,7 @@
 
 #include "xr_object.h"
 #include "MonitorList.h"
+#include "LewdDebris.h"
 
 xr_token* vid_quality_token = NULL;
 
@@ -471,6 +472,32 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		Engine.Event.Defer("KERNEL:disconnect");
+	}
+};
+
+//-----------------------------------------------------------------------
+// LEWD debris burst (LewdDebris.h): drop every chunk; lewd_debris_test [count] bursts brick in front of the camera
+class CCC_LewdDebrisClear : public IConsole_Command
+{
+public:
+	CCC_LewdDebrisClear(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args) { g_lewd_debris.Clear(); }
+};
+
+class CCC_LewdDebrisTest : public IConsole_Command
+{
+public:
+	CCC_LewdDebrisTest(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args)
+	{
+		int count = atoi(args);
+		if (count <= 0) count = 200;
+		Fvector p, d;
+		p.mad(Device.vCameraPosition, Device.vCameraDirection, 6.f);
+		d.set(Device.vCameraDirection).invert();
+		d.y += 0.6f;
+		const u32 n = g_lewd_debris.Burst(p, d, 9.f, (u32)count, "brick", 70.f, 0.04f, 0.25f);
+		Msg("lewd_debris_test: %u chunks queued, %u total", n, g_lewd_debris.Count());
 	}
 };
 
@@ -1093,6 +1120,20 @@ void CCC_Register()
 #endif
 	CMD1(CCC_Start, "start");
 	CMD1(CCC_Disconnect, "disconnect");
+
+	// LEWD debris burst (LewdDebris.h)
+	CMD4(CCC_Integer, "lewd_debris_max", &ps_lewd_debris_max, 0, 20000);
+	CMD4(CCC_Integer, "lewd_debris_draw", &ps_lewd_debris_draw, 0, 1);
+	CMD4(CCC_Float, "lewd_debris_draw_dist", &ps_lewd_debris_draw_dist, 10.f, 1000.f);
+	CMD4(CCC_Integer, "lewd_debris_ray_interval", &ps_lewd_debris_ray_interval, 1, 30);
+	CMD4(CCC_Integer, "lewd_debris_ray_budget", &ps_lewd_debris_ray_budget, 0, 10000);
+	CMD4(CCC_Float, "lewd_debris_life_min", &ps_lewd_debris_life_min, 0.2f, 120.f);
+	CMD4(CCC_Float, "lewd_debris_life_max", &ps_lewd_debris_life_max, 0.2f, 120.f);
+	CMD4(CCC_Float, "lewd_debris_fade", &ps_lewd_debris_fade, 0.f, 10.f);
+	CMD4(CCC_Float, "lewd_debris_hemi", &ps_lewd_debris_hemi, 0.f, 4.f);
+	CMD4(CCC_Float, "lewd_debris_sun", &ps_lewd_debris_sun, 0.f, 4.f);
+	CMD1(CCC_LewdDebrisClear, "lewd_debris_clear");
+	CMD1(CCC_LewdDebrisTest, "lewd_debris_test");
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 	CMD1(CCC_DumpCVars, "dump_cvar");

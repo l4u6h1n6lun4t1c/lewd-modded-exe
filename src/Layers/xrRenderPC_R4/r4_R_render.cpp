@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
+
+void lewd_debris_render(); // r4_lewd_debris.cpp
 #include "../../xrEngine/customhud.h"
 #include "../../xrEngine/xr_object.h"
 
@@ -419,6 +421,7 @@ void CRender::Render()
 		r_dsgraph_render_graph(0);
 		r_dsgraph_render_lods(true, true);
 		if (Details) Details->Render();
+		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp)
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
 		Target->phase_scene_end();
 	}
@@ -519,6 +522,7 @@ void CRender::Render()
 		r_dsgraph_render_hud();
 		r_dsgraph_render_lods(true, true);
 		if (Details) Details->Render();
+		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp)
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
 		Target->phase_scene_end();
 	}

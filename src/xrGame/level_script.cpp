@@ -3016,10 +3016,41 @@ static ::luabind::object lewd_embree_ab_ray_lua(lua_State* L, const Fvector& sta
 	return t;
 }
 
+// LEWD debris burst (xrEngine/LewdDebris.h): visual-only chunks, no physics objects, no net state.
+// lewd_debris.burst(pos, dir, speed, count, material, spread_deg, size_min, size_max) -> chunks queued
+// lewd_debris.burst(pos, dir, speed, count, material) -> spread 60 deg, sizes 0.04 .. 0.25 m
+// lewd_debris.count() / lewd_debris.clear() / lewd_debris.has_material(name)
+#include "../xrEngine/LewdDebris.h"
+
+static u32 lewd_debris_burst(const Fvector& pos, const Fvector& dir, float speed, int count, LPCSTR material,
+                             float spread_deg, float size_min, float size_max)
+{
+	if (count <= 0) return 0;
+	return g_lewd_debris.Burst(pos, dir, speed, (u32)count, material, spread_deg, size_min, size_max);
+}
+
+static u32 lewd_debris_burst5(const Fvector& pos, const Fvector& dir, float speed, int count, LPCSTR material)
+{
+	return lewd_debris_burst(pos, dir, speed, count, material, 60.f, 0.04f, 0.25f);
+}
+
+static u32 lewd_debris_count() { return g_lewd_debris.Count(); }
+static void lewd_debris_clear() { g_lewd_debris.Clear(); }
+static bool lewd_debris_has_material(LPCSTR name) { return g_lewd_debris.material_id(name) >= 0; }
+
 void CLevel::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("camera_occlusion_fade"); // LEWD B12
 	lewd_engine_feature_add("embree_rq"); // LEWD EMBREE (whether it is usable: lewd_embree_stats().available)
+	lewd_engine_feature_add("debris_burst"); // LEWD debris burst
+	module(L, "lewd_debris")
+		[
+			def("burst", &lewd_debris_burst),
+			def("burst", &lewd_debris_burst5),
+			def("count", &lewd_debris_count),
+			def("clear", &lewd_debris_clear),
+			def("has_material", &lewd_debris_has_material)
+		];
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")

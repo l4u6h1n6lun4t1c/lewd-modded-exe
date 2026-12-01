@@ -225,6 +225,9 @@
     <ClInclude Include="IPhysicsShell.h">
       <Filter>Interfaces\Physics</Filter>
     </ClInclude>
+    <ClInclude Include="LewdDebris.h">
+      <Filter>Game API</Filter>
+    </ClInclude>
     <ClInclude Include="IGame_Level.h">
       <Filter>Game API</Filter>
     </ClInclude>
@@ -537,6 +540,9 @@
       <Filter>Interfaces\Physics</Filter>
     </ClCompile>
     <ClCompile Include="IGame_Level.cpp">
+      <Filter>Game API</Filter>
+    </ClCompile>
+    <ClCompile Include="LewdDebris.cpp">
       <Filter>Game API</Filter>
     </ClCompile>
     <ClCompile Include="IGame_Level_check_textures.cpp">
