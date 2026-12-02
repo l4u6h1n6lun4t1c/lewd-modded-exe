@@ -24,6 +24,8 @@ extern CPHWorld* ph_world;
 
 #include "ExtendedGeom.h"
 #include "iPhysicsShellHolder.h" // LEWD oneway_contacts: geom owner -> shell
+#include "phworld.h"             // LEWD t72 steep grass: static verts
+#include "../xrcdb/xr_area.h"
 //union dInfBytes dInfinityValue = {{0,0,0x80,0x7f}};
 //PhysicsStepTimeCallback		*physics_step_time_callback				= 0;
 
@@ -213,6 +215,64 @@ XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list)
 	return g_lewd_hull_pass_idx.size();
 }
 XRPHYSICS_API u32 lewd_hull_pass_skips() { return g_lewd_hull_pass_skips; }
+
+// LEWD t72 steep grass (LL 2026-12-02: GAMMA has no hedge material; Army Warehouses hedges share materials\grass with
+// the terrain): a oneway pusher hull passes a materials\grass triangle only when it is steep (|normal.y| < 0.3), short
+// (vertical extent < 2.5 m: no cliffs) and the hull geom's lowest point is above the triangle's lowest vertex. Ground
+// under the hull (normal.y >= 0.7) never qualifies. Console lewd_hull_pass_steep_grass (A/B), counted in the skips.
+XRPHYSICS_API int g_lewd_hull_pass_steep_grass = 1;
+static u16 g_lewd_grass_idx = GAMEMTL_NONE_IDX;
+static bool g_lewd_grass_init = false;
+void lewd_tri_meta(dSurfaceParameters* s, const CDB::TRI* T)
+{
+	s->mu2 = 0.f;
+	if (!g_lewd_hull_pass_steep_grass || !g_lewd_hull_pass_mtl || !T)
+		return;
+	if (!g_lewd_grass_init)
+	{
+		g_lewd_grass_init = true;
+		GameMtlIt it = GMLibrary().GetMaterialIt("materials\\grass");
+		if (it != GMLibrary().LastMaterial())
+			g_lewd_grass_idx = (u16)(it - GMLibrary().FirstMaterial());
+	}
+	if (g_lewd_grass_idx == GAMEMTL_NONE_IDX || T->material != g_lewd_grass_idx)
+		return;
+	const Fvector* V = inl_ph_world().ObjectSpace().GetStaticVerts();
+	if (!V)
+		return;
+	const Fvector& a = V[T->verts[0]];
+	const Fvector& b = V[T->verts[1]];
+	const Fvector& c = V[T->verts[2]];
+	Fvector e1, e2, n;
+	e1.sub(b, a);
+	e2.sub(c, a);
+	n.crossproduct(e1, e2);
+	const float len = n.magnitude();
+	if (len < EPS_S)
+		return;
+	const float ny = _abs(n.y / len);
+	const float lo = _min(a.y, _min(b.y, c.y));
+	const float hi = _max(a.y, _max(b.y, c.y));
+	if (ny < 0.3f && hi - lo < 2.5f)
+	{
+		s->mu2 = 1.f;
+		s->slip1 = lo;
+	}
+}
+static IC bool lewd_hull_pass_steep(dxGeomUserData* ud, dGeomID g, const dSurfaceParameters& s)
+{
+	if (!g_lewd_hull_pass_steep_grass || !g_lewd_hull_pass_mtl || s.mu2 != 1.f)
+		return false;
+	CPHObject* o = lewd_oneway_flag_object(ud);
+	if (!o || !o->lewd_oneway_pusher)
+		return false;
+	dReal aabb[6];
+	dGeomGetAABB(g, aabb);
+	if (!(aabb[2] > s.slip1)) // the hull geom's lowest point must be above the triangle's lowest vertex
+		return false;
+	++g_lewd_hull_pass_skips;
+	return true;
+}
 
 // geom -> owner shell -> the CPHObject carrying the LEWD flags. usr_data->ph_object is NULL for the geoms of
 // ordinary shells (only CPHShell::AddTracedGeom sets it), so the owner object's shell comes first; ph_object is
@@ -444,7 +504,7 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			}
 			if (material_1->Flags.test(SGameMtl::flPassable))
 				do_collide = false;
-			else if (lewd_hull_pass(usr_data_2, material_idx_1))
+			else if (lewd_hull_pass(usr_data_2, material_idx_1) || lewd_hull_pass_steep(usr_data_2, g2, surface))
 				do_collide = false;
 			//	if(material_2->Flags.is(SGameMtl::flClimable)) 
 			//		do_collide=false;
@@ -473,7 +533,7 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			}
 			if (material_2->Flags.test(SGameMtl::flPassable))
 				do_collide = false;
-			else if (lewd_hull_pass(usr_data_1, material_idx_2))
+			else if (lewd_hull_pass(usr_data_1, material_idx_2) || lewd_hull_pass_steep(usr_data_1, g1, surface))
 				do_collide = false;
 		}
 

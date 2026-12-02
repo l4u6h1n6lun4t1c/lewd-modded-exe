@@ -218,6 +218,7 @@ int dcTriListCollider::dSortedTriCyl(
 		CONTACT(contact, i*skip)->normal[1] = norm[1];
 		CONTACT(contact, i*skip)->normal[2] = norm[2];
 		SURFACE(contact, i*skip)->mode = T->material;
+		lewd_tri_meta(SURFACE(contact, i*skip), T);
 	}
 	if (ret && dGeomGetUserData(o1)->callback)dGeomGetUserData(o1)->callback(T, contact);
 	return ret;
@@ -822,6 +823,7 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		CONTACT(contact, i*skip)->normal[1] = norm[1];
 		CONTACT(contact, i*skip)->normal[2] = norm[2];
 		SURFACE(contact, i*skip)->mode = T->T->material;
+		lewd_tri_meta(SURFACE(contact, i*skip), T->T);
 	}
 	if (ret && dGeomGetUserData(o1)->callback)dGeomGetUserData(o1)->callback(T->T, contact);
 	return ret;
