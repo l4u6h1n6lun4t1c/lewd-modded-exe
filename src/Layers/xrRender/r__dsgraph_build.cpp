@@ -75,9 +75,8 @@ static IC bool lewd_occl_skip_static(const dxRender_Visual* v)
 		if (v->shader._get() && v->shader->E[0]._get() && v->shader->E[0]->flags.bLandscape)
 			return false; // terrain is never cut
 	}
-	if (!lewd_cam_occlusion_hit(v->vis.sphere.P, v->vis.sphere.R))
-		return false;
-	return lewd_cam_occlusion_hit_box(v->vis.box, nullptr);
+	const bool hit = lewd_cam_occlusion_hit(v->vis.sphere.P, v->vis.sphere.R) && lewd_cam_occlusion_hit_box(v->vis.box, nullptr);
+	return lewd_cam_occlusion_hold(v, hit);
 }
 
 static IC bool lewd_occl_skip_dynamic(IRenderable* O, const dxRender_Visual* v, const Fvector& center, const Fmatrix* xform)
@@ -85,9 +84,8 @@ static IC bool lewd_occl_skip_dynamic(IRenderable* O, const dxRender_Visual* v, 
 	const SLewdCamOcclusion& o = g_lewd_cam_occlusion;
 	if (!o.dynamic || !O || !O->renderable.lewd_occl_fade)
 		return false;
-	if (!lewd_cam_occlusion_hit(center, v->vis.sphere.R))
-		return false;
-	return lewd_cam_occlusion_hit_box(v->vis.box, xform);
+	const bool hit = lewd_cam_occlusion_hit(center, v->vis.sphere.R) && lewd_cam_occlusion_hit_box(v->vis.box, xform);
+	return lewd_cam_occlusion_hold(v, hit);
 }
 
 void CDSGraphManager::r_dsgraph_insert_dynamic(dxRender_Visual *pVisual, Fmatrix* xform)
