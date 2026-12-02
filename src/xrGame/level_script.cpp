@@ -698,6 +698,7 @@ struct lewd_hide_group
 	xr_vector<u32> cform;
 	xr_vector<u32> vis;      // v2
 	bool done;
+	bool cdone;     // collision only hidden (lewd_static_hide_cform: tree trunk whose breakable proxy is online)
 };
 static shared_str lewd_hide_level;
 static xr_vector<lewd_hide_group> lewd_hide_groups;
@@ -744,6 +745,7 @@ static void lewd_hide_load()
 			if (v) F->r(&G.vis[0], v * 4);
 		}
 		G.done = false;
+		G.cdone = false;
 	}
 	FS.r_close(F);
 	Msg("* [LEWD] level.lewd_hide: %u groups", n);
@@ -789,6 +791,34 @@ int lewd_static_unhide(int g)
 	return (int)back;
 }
 
+// LEWD 2026-12-02 (AW t71: hulls stopped by the level tree's trunk collision before they touch its breakable proxy):
+// hide / restore only the collision triangles of a group; the render geometry stays (the tree stays visible).
+int lewd_static_hide_cform(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done || lewd_hide_groups[g].cdone) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.cdone = true;
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_hide_tri(tris, (u32)tcount, id);
+	return (int)G.cform.size();
+}
+
+int lewd_static_unhide_cform(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done || !lewd_hide_groups[g].cdone) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.cdone = false;
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_unhide_tri(tris, (u32)tcount, id);
+	return (int)G.cform.size();
+}
+
 int lewd_static_groups()
 {
 	lewd_hide_load();
@@ -801,6 +831,7 @@ int lewd_static_hide(int g)
 	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done) return -1;
 	lewd_hide_group& G = lewd_hide_groups[g];
 	G.done = true;
+	G.cdone = false;
 	u32 hidden = 0;
 	// render: one call per (alt, ib) batch of runs
 	for (u32 i = 0; i < G.runs.size();)
@@ -3538,6 +3569,8 @@ void CLevel::script_register(lua_State* L)
 		[
 			def("lewd_static_hide", &lewd_static_hide),      // LEWD destructible level geometry
 			def("lewd_static_unhide", &lewd_static_unhide),
+			def("lewd_static_hide_cform", &lewd_static_hide_cform),
+			def("lewd_static_unhide_cform", &lewd_static_unhide_cform),
 			def("lewd_static_groups", &lewd_static_groups),
 			def("burn_area_add", &burn_area_add),            // LEWD B10
 			def("burn_area_clear", &burn_area_clear),
