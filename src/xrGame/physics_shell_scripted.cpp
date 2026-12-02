@@ -171,7 +171,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 	lewd_engine_feature_add("oneway_chunks"); // v3: set_oneway_candidate alias, chunks inherit oneway_pushed
 	lewd_engine_feature_add("sleep_factor"); // t72: shell:set_sleep_factor(k)
 	lewd_engine_feature_add("collide_snd_gate"); // t72: lewd_collide_snd_min_speed / _gap_ms
-	lewd_engine_feature_add("hull_pass_mtls"); // t72: lewd_set_hull_pass_materials(list), console lewd_hull_pass_mtl
+	lewd_engine_feature_add("hull_pass_mtls"); // t72: lewd_set_hull_pass_materials(list), console lewd_hull_ignore_mtl
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
