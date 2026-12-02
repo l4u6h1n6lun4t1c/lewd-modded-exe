@@ -237,6 +237,41 @@ void play_particles(float vel_cret, dxGeomUserData* data, const dContactGeom* c,
 	}
 }
 
+// LEWD t72 (owner 2026-12-02, AW t71 clip): debris / house pieces jittering against level geometry fired a collide
+// sound on every contact (play_no_feedback has no per-object limit) -> high-frequency rattle. Gate per body:
+// normal contact speed >= lewd_collide_snd_min_speed m/s and >= lewd_collide_snd_gap_ms since that body's last sound.
+float g_lewd_collide_snd_min_speed = 0.6f;
+int g_lewd_collide_snd_gap_ms = 150;
+static xr_map<const void*, u32> s_lewd_snd_last;
+static u32 s_lewd_snd_prune = 0;
+static bool lewd_collide_snd_ok(const dContactGeom* c, const void* key)
+{
+	dBodyID b = dGeomGetBody(c->g1);
+	if (!b) b = dGeomGetBody(c->g2);
+	if (b && g_lewd_collide_snd_min_speed > 0.f)
+	{
+		dVector3 vel;
+		dBodyGetPointVel(b, c->pos[0], c->pos[1], c->pos[2], vel);
+		if (_abs(dDOT(vel, c->normal)) < g_lewd_collide_snd_min_speed)
+			return false;
+	}
+	if (g_lewd_collide_snd_gap_ms <= 0)
+		return true;
+	const u32 now = Device.dwTimeGlobal;
+	if (now - s_lewd_snd_prune > 5000)        // forget bodies silent for > 2 s (destroyed objects leave stale keys)
+	{
+		s_lewd_snd_prune = now;
+		for (auto it = s_lewd_snd_last.begin(); it != s_lewd_snd_last.end();)
+			if (now - it->second > 2000) it = s_lewd_snd_last.erase(it); else ++it;
+	}
+	const void* k = b ? (const void*)b : key;
+	auto it = s_lewd_snd_last.find(k);
+	if (it != s_lewd_snd_last.end() && now - it->second < (u32)g_lewd_collide_snd_gap_ms)
+		return false;
+	s_lewd_snd_last[k] = now;
+	return true;
+}
+
 template <class Pars>
 void TContactShotMark(CDB::TRI* T, dContactGeom* c)
 {
@@ -286,7 +321,7 @@ void TContactShotMark(CDB::TRI* T, dContactGeom* c)
 				                                xr_new<CPHWallMarksCall>(*((Fvector*)c->pos), T, WallmarkShader));
 			}
 			////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-			if (square_cam_dist < SQUARE_SOUND_EFFECT_DIST)
+			if (square_cam_dist < SQUARE_SOUND_EFFECT_DIST && lewd_collide_snd_ok(c, data))
 			{
 				SGameMtl* static_mtl = GMLib.GetMaterialByIdx(T->material);
 				SGameMtl* other_mtl = GMLib.GetMaterialByIdx(data->material);

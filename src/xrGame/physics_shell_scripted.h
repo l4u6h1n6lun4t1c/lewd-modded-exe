@@ -2,6 +2,7 @@
 
 #include "../xrphysics/iphysics_scripted.h"
 #include "../xrphysics/physicsshell.h"
+#include "../xrphysics/DisablingParams.h"
 #include "script_export_space.h"
 
 class CPhysicsShell;
@@ -114,5 +115,13 @@ public:
 	bool get_oneway_pusher() { return physics_impl().lewd_get_oneway_pusher(); }
 	void set_oneway_pushed(bool v) { physics_impl().lewd_set_oneway_pushed(v); }
 	bool get_oneway_pushed() { return physics_impl().lewd_get_oneway_pushed(); }
+	// LEWD t72 sleep_factor: the shell's sleep (auto-disable) thresholds = the world defaults x k (k > 1 = sleeps
+	// sooner: loose house pieces / chunks stop jittering against level geometry). k <= 0 or 1 = defaults.
+	void set_sleep_factor(float k)
+	{
+		SAllDDOParams p; p.Reset();
+		if (k > 0.f) { p.translational.velocity *= k; p.translational.acceleration *= k; p.rotational.velocity *= k; p.rotational.acceleration *= k; }
+		physics_impl().set_DisableParams(p);
+	}
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };

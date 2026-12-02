@@ -167,6 +167,8 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 	lewd_engine_feature_add("oneway_contacts"); // LEWD oneway hull contacts
 	lewd_engine_feature_add("oneway_fixed_release"); // v2: fixed pushed pieces released post-step + stats
 	lewd_engine_feature_add("oneway_chunks"); // v3: set_oneway_candidate alias, chunks inherit oneway_pushed
+	lewd_engine_feature_add("sleep_factor"); // t72: shell:set_sleep_factor(k)
+	lewd_engine_feature_add("collide_snd_gate"); // t72: lewd_collide_snd_min_speed / _gap_ms
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
@@ -250,6 +252,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 		.def("set_mass_center", &cphysics_shell_scripted::set_mass_center)
 		.def("get_mass_center", &cphysics_shell_scripted::get_mass_center)
 		.def("get_mass_center_world", &cphysics_shell_scripted::get_mass_center_world)
+		.def("set_sleep_factor", &cphysics_shell_scripted::set_sleep_factor)
 		.def("set_mass", &cphysics_shell_scripted::set_mass),
 
 		// LEWD oneway_contacts: global counters since the last reset

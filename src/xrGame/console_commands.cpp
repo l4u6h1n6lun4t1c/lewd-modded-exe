@@ -187,6 +187,8 @@ extern BOOL interruptFireOnAimToggle;
 
 extern BOOL mt_UpdateWeaponSounds;
 extern int g_lewd_car_contact_cb; // LEWD B2 (Car.cpp)
+extern float g_lewd_collide_snd_min_speed; // LEWD t72 (physics_game.cpp): collide sound gate
+extern int g_lewd_collide_snd_gap_ms;
 extern int g_lewd_camera_cull; // LEWD B12 (level_script.cpp)
 
 extern BOOL alifeObjectHangingLampIgnoreMatchConfiguration;
@@ -3246,6 +3248,8 @@ void CCC_RegisterCommands()
 
 	// LEWD B2: 1 = car_on_contact works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_car_contact_cb", &g_lewd_car_contact_cb, 0, 1);
+	CMD4(CCC_Float, "lewd_collide_snd_min_speed", &g_lewd_collide_snd_min_speed, 0.f, 10.f);
+	CMD4(CCC_Integer, "lewd_collide_snd_gap_ms", &g_lewd_collide_snd_gap_ms, 0, 2000);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_camera_cull", &g_lewd_camera_cull, 0, 1);
 	// LEWD EMBREE: 1 = static-level nearest/first-hit raycasts through Embree when embree4.dll is there
