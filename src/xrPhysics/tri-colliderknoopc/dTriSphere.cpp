@@ -171,6 +171,7 @@ int dcTriListCollider::dSortedTriSphere(const dReal* /**v1/**/, const dReal* /**
 		((dxGeomUserData*)dGeomGetData(Sphere))->tri_material = T->material;
 		if (dGeomGetUserData(Sphere)->callback)dGeomGetUserData(Sphere)->callback(T, Contacts);
 		SURFACE(Contacts, 0)->mode = T->material;
+		lewd_tri_meta(SURFACE(Contacts, 0), T);
 		//////////////////////////////////
 		return 1;
 	}
@@ -256,6 +257,7 @@ int dcTriListCollider::dTriSphere(const dReal* v0, const dReal* v1, const dReal*
 	((dxGeomUserData*)dGeomGetData(Sphere))->tri_material = T->T->material;
 	if (dGeomGetUserData(Sphere)->callback)dGeomGetUserData(Sphere)->callback(T->T, Contacts);
 	SURFACE(Contacts, 0)->mode = T->T->material;
+	lewd_tri_meta(SURFACE(Contacts, 0), T->T);
 	//////////////////////////////////
 	//	++OutTriCount;
 	return 1;

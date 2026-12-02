@@ -10,6 +10,11 @@
 
 extern xr_vector<flags8> gl_cl_tries_state;
 
+// LEWD t72 steep grass: per tri contact, surface.mu2 = 1 when the static tri is materials\grass, steep (|normal.y| < 0.3)
+// and short (vertical extent < 2.5 m), else 0; surface.slip1 = its lowest vertex y. Read in CollideIntoGroup only.
+struct dSurfaceParameters;
+void lewd_tri_meta(dSurfaceParameters* s, const CDB::TRI* T);
+
 //extern xr_vector<int>::iterator		I,E,B				;
 
 
