@@ -181,8 +181,8 @@ static void crew_capsule_nocollide(CCar::SCrewSeat& s, CAI_Stalker* npc, bool se
 			s.capsule_cl_bits = ch->collide_class_bits().get();
 			s.capsule_cl_saved = true;
 		}
-		CPHCollideValidator::SetDynamicNotCollide(*ch);
-		CPHCollideValidator::SetCharacterClassNotCollide(*ch);
+		// = CPHCollideValidator::SetDynamicNotCollide + SetCharacterClassNotCollide, inline (those are not exported from xrPhysics)
+		ch->collide_class_bits().set(CPHCollideValidator::cbNCClassDynamic | CPHCollideValidator::cbNCClassCharacter, TRUE);
 	}
 	else if (s.capsule_cl_saved)
 	{
