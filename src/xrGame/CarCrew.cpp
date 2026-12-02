@@ -24,6 +24,7 @@
 #include "script_game_object.h"
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
+#include "../xrphysics/PHCollideValidator.h"
 #include "../xrphysics/phCharacter.h"
 #include "../xrphysics/iphworld.h"
 #include "stalker_animation_manager.h"
@@ -163,6 +164,33 @@ void CCar::crew_apply_hidden(SCrewSeat& s, CAI_Stalker* npc, bool hide)
 	s.hidden_applied = hide;
 }
 
+// take 14: the capsule, re-activated for a frame in a physics step, still pushed the hull (1.2 m jumps after the
+// driver / commander seats were raised into the roof). Seated capsules now never collide with dynamic shells or
+// other characters, whatever the pose, offset or activation state; the bits are restored on detach / death.
+static void crew_capsule_nocollide(CCar::SCrewSeat& s, CAI_Stalker* npc, bool seated)
+{
+	CCharacterPhysicsSupport* cps = npc ? npc->character_physics_support() : nullptr;
+	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
+	CPHCharacter* ch = mvm ? mvm->PHCharacter() : nullptr;
+	if (!ch)
+		return;
+	if (seated)
+	{
+		if (!s.capsule_cl_saved)
+		{
+			s.capsule_cl_bits = ch->collide_class_bits().get();
+			s.capsule_cl_saved = true;
+		}
+		CPHCollideValidator::SetDynamicNotCollide(*ch);
+		CPHCollideValidator::SetCharacterClassNotCollide(*ch);
+	}
+	else if (s.capsule_cl_saved)
+	{
+		ch->collide_class_bits().assign(s.capsule_cl_bits);
+		s.capsule_cl_saved = false;
+	}
+}
+
 void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
 {
 	Fmatrix W;
@@ -189,6 +217,8 @@ void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
 		// CMovementManager::apply_collision_hit killed seated crew at ~28 km/h (bench take 3). No contact damage on a seat.
 		mvm->BlockDamageSet(4);
 	}
+	if (npc->g_Alive())
+		crew_capsule_nocollide(s, npc, true);
 }
 
 void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc)
@@ -390,6 +420,8 @@ bool CCar::crew_attach(CScriptGameObject* npc_obj, LPCSTR seat_bone, LPCSTR anim
 	s.exit_pos.set(0.f, 0.f, 0.f);
 	s.dying = false;
 	s.belt_force = 0.f;
+	s.capsule_cl_bits = 0;
+	s.capsule_cl_saved = false;
 
 	if (!npc->attach_Crew(this))
 		return false;
@@ -519,6 +551,7 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 		return;
 	SCrewSeat s = *sp;
 	m_crew.erase(m_crew.begin() + (sp - &m_crew.front()));
+	crew_capsule_nocollide(s, npc, false); // exit or death: the capsule collides normally again
 
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;

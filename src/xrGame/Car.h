@@ -920,6 +920,8 @@ public:
 		Fvector exit_pos; // world
 		bool dying; // killed by the car's explosion, death event pending
 		float belt_force; // > 0: dead body is held at the seat until this force (N) is needed
+		u32 capsule_cl_bits; // the capsule's collide class bits before seating (restored on detach)
+		bool capsule_cl_saved;
 	};
 	struct SCrewBelt
 	{
