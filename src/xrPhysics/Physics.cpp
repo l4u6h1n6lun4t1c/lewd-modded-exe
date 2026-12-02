@@ -178,6 +178,33 @@ struct SLewdOnewayPair
 
 int g_lewd_oneway_site = 0;
 
+// LEWD t72 hull_pass_mtls (owner 2026-12-02, AW t71 clip: the tank stuck at the first bush): a oneway_pusher shell
+// (heavy vehicle hull) gets no contact with static level triangles whose game material is in this list (bushes /
+// foliage collision). Set from Lua (lewd_set_hull_pass_materials), switched by the console lewd_hull_pass_mtl.
+XRPHYSICS_API int g_lewd_hull_pass_mtl = 1;
+static xr_vector<u16> g_lewd_hull_pass_idx;
+static u32 g_lewd_hull_pass_skips = 0;
+XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list)
+{
+	g_lewd_hull_pass_idx.clear();
+	if (!list || !*list)
+		return 0;
+	string4096 buf;
+	xr_strcpy(buf, list);
+	for (char* tok = strtok(buf, ",; "); tok; tok = strtok(0, ",; "))
+	{
+		GameMtlIt it = GMLibrary().GetMaterialIt(tok);
+		if (it == GMLibrary().LastMaterial())
+		{
+			Msg("! lewd_set_hull_pass_materials: unknown material [%s]", tok);
+			continue;
+		}
+		g_lewd_hull_pass_idx.push_back((u16)(it - GMLibrary().FirstMaterial()));
+	}
+	return g_lewd_hull_pass_idx.size();
+}
+XRPHYSICS_API u32 lewd_hull_pass_skips() { return g_lewd_hull_pass_skips; }
+
 // geom -> owner shell -> the CPHObject carrying the LEWD flags. usr_data->ph_object is NULL for the geoms of
 // ordinary shells (only CPHShell::AddTracedGeom sets it), so the owner object's shell comes first; ph_object is
 // the fallback. Wheels are elements of the car shell, so they resolve to the hull shell too.
@@ -192,6 +219,20 @@ static IC CPHObject* lewd_oneway_flag_object(dxGeomUserData* ud)
 			return sh->lewd_ph_object();
 	}
 	return ud->ph_object;
+}
+
+// static triangle of material tri_mtl vs the geom of ud: true = no contact (ud's shell is a oneway pusher, material listed)
+static IC bool lewd_hull_pass(dxGeomUserData* ud, u16 tri_mtl)
+{
+	if (!g_lewd_hull_pass_mtl || g_lewd_hull_pass_idx.empty())
+		return false;
+	if (std::find(g_lewd_hull_pass_idx.begin(), g_lewd_hull_pass_idx.end(), tri_mtl) == g_lewd_hull_pass_idx.end())
+		return false;
+	CPHObject* o = lewd_oneway_flag_object(ud);
+	if (!o || !o->lewd_oneway_pusher)
+		return false;
+	++g_lewd_hull_pass_skips;
+	return true;
 }
 
 static void lewd_oneway_count_site()
@@ -390,6 +431,8 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			}
 			if (material_1->Flags.test(SGameMtl::flPassable))
 				do_collide = false;
+			else if (lewd_hull_pass(usr_data_2, material_idx_1))
+				do_collide = false;
 			//	if(material_2->Flags.is(SGameMtl::flClimable)) 
 			//		do_collide=false;
 		}
@@ -416,6 +459,8 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 				}
 			}
 			if (material_2->Flags.test(SGameMtl::flPassable))
+				do_collide = false;
+			else if (lewd_hull_pass(usr_data_1, material_idx_2))
 				do_collide = false;
 		}
 

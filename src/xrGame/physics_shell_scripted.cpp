@@ -156,6 +156,8 @@ static ::luabind::object lewd_oneway_stats_lua(lua_State* L)
 }
 
 static void lewd_oneway_stats_reset_lua() { lewd_oneway_stats_reset(); }
+static u32 lewd_set_hull_pass_materials_lua(LPCSTR list) { return lewd_hull_pass_set(list); }
+static u32 lewd_hull_pass_skips_lua() { return lewd_hull_pass_skips(); }
 
 #pragma optimize("s",on)
 void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
@@ -169,6 +171,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 	lewd_engine_feature_add("oneway_chunks"); // v3: set_oneway_candidate alias, chunks inherit oneway_pushed
 	lewd_engine_feature_add("sleep_factor"); // t72: shell:set_sleep_factor(k)
 	lewd_engine_feature_add("collide_snd_gate"); // t72: lewd_collide_snd_min_speed / _gap_ms
+	lewd_engine_feature_add("hull_pass_mtls"); // t72: lewd_set_hull_pass_materials(list), console lewd_hull_pass_mtl
 	module(L)
 	[
 		class_<cphysics_shell_scripted>("physics_shell")
@@ -257,7 +260,10 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 
 		// LEWD oneway_contacts: global counters since the last reset
 		def("lewd_oneway_stats", &lewd_oneway_stats_lua, raw<1>()),
-		def("lewd_oneway_stats_reset", &lewd_oneway_stats_reset_lua)
+		def("lewd_oneway_stats_reset", &lewd_oneway_stats_reset_lua),
+		// LEWD t72: oneway pusher hulls drive through these static materials (bushes)
+		def("lewd_set_hull_pass_materials", &lewd_set_hull_pass_materials_lua),
+		def("lewd_hull_pass_skips", &lewd_hull_pass_skips_lua)
 	];
 }
 

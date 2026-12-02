@@ -7,6 +7,7 @@
 #include "xrMessages.h"
 #include "xrserver.h"
 #include "level.h"
+#include "../xrphysics/PhysicsShell.h" // LEWD t72: g_lewd_hull_pass_mtl
 #include "script_debugger.h"
 #include "ai_debug.h"
 #include "alife_simulator.h"
@@ -3250,6 +3251,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "lewd_car_contact_cb", &g_lewd_car_contact_cb, 0, 1);
 	CMD4(CCC_Float, "lewd_collide_snd_min_speed", &g_lewd_collide_snd_min_speed, 0.f, 10.f);
 	CMD4(CCC_Integer, "lewd_collide_snd_gap_ms", &g_lewd_collide_snd_gap_ms, 0, 2000);
+	CMD4(CCC_Integer, "lewd_hull_pass_mtl", &g_lewd_hull_pass_mtl, 0, 1);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_camera_cull", &g_lewd_camera_cull, 0, 1);
 	CMD4(CCC_Integer, "lewd_camera_cull_hold_ms", &g_lewd_cam_occlusion.hold_ms, 0, 3000);
