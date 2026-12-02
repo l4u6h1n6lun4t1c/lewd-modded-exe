@@ -3381,6 +3381,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "lewd_collide_snd_gap_ms", &g_lewd_collide_snd_gap_ms, 0, 2000);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_camera_cull", &g_lewd_camera_cull, 0, 1);
+	CMD4(CCC_Integer, "lewd_camera_cull_hold_ms", &g_lewd_cam_occlusion.hold_ms, 0, 3000);
 
 	CMD4(CCC_Integer, "spawn_antifreeze", &spawn_antifreeze, 0, 1);
 	CMD4(CCC_Integer, "spawn_antifreeze_debug", &spawn_antifreeze_debug, 0, 1);
