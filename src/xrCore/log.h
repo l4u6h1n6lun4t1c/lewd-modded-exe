@@ -20,6 +20,7 @@ void XRCORE_API CreateLog(BOOL no_log = FALSE);
 void InitLog();
 void CloseLog();
 void XRCORE_API FlushLog();
+extern XRCORE_API volatile bool g_lewd_fs_down;     // LEWD: FS torn down, FlushLog is a no-op
 
 extern XRCORE_API xr_vector<xr_string> LogFile;
 extern XRCORE_API BOOL LogExecCB;

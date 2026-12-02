@@ -440,6 +440,9 @@ extern int ps_framelimiter;
 extern u32 g_screenmode;
 
 CTimer FreezeTimer;
+// LEWD t71 (2026-12-02): level destroy / quit can take > 5 s (2,800 physic objects torn down); the watchdog then
+// flushed the log into a half-destroyed FS. Set while a level is destroyed or the app quits.
+ENGINE_API volatile bool g_lewd_freeze_watch_off = false;
 void mt_FreezeThread(void *ptr) {
 	float freezetime = 0.f;
 	float repeatcheck = 500.f;
@@ -456,7 +459,7 @@ void mt_FreezeThread(void *ptr) {
 		repeatcheck = 500.f;
 
 		START_PROFILE("Check timer", PROF_CAT(Debug));
-		if (FreezeTimer.GetElapsed_sec()*1000.f > freezetime)
+		if (!g_lewd_freeze_watch_off && FreezeTimer.GetElapsed_sec()*1000.f > freezetime)
 		{
 			FlushLog();
 			repeatcheck = 5000.f;

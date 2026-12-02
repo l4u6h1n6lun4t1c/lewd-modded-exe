@@ -28,9 +28,14 @@ static xrCriticalSection logCS;
 xr_vector<xr_string> LogFile;
 static LogCallback LogCB = 0;
 
+// LEWD t71 (2026-12-02): the file system is torn down at quit; a late FlushLog (freeze watchdog, termination handler)
+// crashed in CLocatorAPI::update_path and left a 0-byte log. g_lewd_fs_down is set right before FS._destroy().
+XRCORE_API volatile bool g_lewd_fs_down = false;
+
 void FlushLog()
 {
 	PROF_EVENT(PROF_CAT(IO));
+	if (g_lewd_fs_down || !xr_FS) return;
 
 	if (!no_log)
 	{

@@ -186,6 +186,8 @@ void xrCore::_destroy()
 	--init_counter;
 	if (0 == init_counter)
 	{
+		FlushLog();                 // LEWD: last flush while the FS still exists
+		g_lewd_fs_down = true;
 		FS._destroy();
 		EFS._destroy();
 		xr_delete(xr_FS);

@@ -227,12 +227,14 @@ namespace crash_saving {
     }
 }
 
+extern ENGINE_API volatile bool g_lewd_freeze_watch_off;
 CLevel::CLevel() :
     IPureClient(Device.GetTimerGlobal())
 #ifdef PROFILE_CRITICAL_SECTIONS
     , DemoCS(MUTEX_PROFILE_ID(DemoCS))
 #endif
 {
+	g_lewd_freeze_watch_off = false;    // LEWD t71: watchdog back on for the new level
 	g_bDebugEvents = strstr(Core.Params, "-debug_ge") != nullptr;
 	game_events = xr_new<NET_Queue_Event>();
 
@@ -286,6 +288,7 @@ extern CAI_Space* g_ai_space;
 
 CLevel::~CLevel()
 {
+	g_lewd_freeze_watch_off = true;      // LEWD t71: no freeze watchdog flush while the level is torn down
 	//crash_saving::save_impl = nullptr; // CLevel not available, disable crash save
 	xr_delete(g_player_hud);
 	delete_data(m_script_attachments);
