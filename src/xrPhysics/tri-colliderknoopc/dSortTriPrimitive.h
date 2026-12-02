@@ -65,6 +65,7 @@ int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg_tr
 	Contacts->pos[2] = p[2];
 
 	SURFACE(Contacts, 0)->mode = neg_tri.T->material;
+	lewd_tri_meta(SURFACE(Contacts, 0), neg_tri.T);
 
 	if (dGeomGetUserData(o1)->callback)
 		dGeomGetUserData(o1)->callback(neg_tri.T, Contacts);
