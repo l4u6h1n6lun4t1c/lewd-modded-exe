@@ -180,12 +180,16 @@ int g_lewd_oneway_site = 0;
 
 // LEWD t72 hull_pass_mtls (owner 2026-12-02, AW t71 clip: the tank stuck at the first bush): a oneway_pusher shell
 // (heavy vehicle hull) gets no contact with static level triangles whose game material is in this list (bushes /
-// foliage collision). Set from Lua (lewd_set_hull_pass_materials), switched by the console lewd_hull_pass_mtl.
+// foliage collision). Default materials\bush + materials\bush_sux (by name); Lua lewd_set_hull_pass_materials replaces the list;
+// console lewd_hull_ignore_mtl 0/1. Trunks (tree_trunk) and terrain (grass, earth) are refused: the terrain of
+// Army Warehouses is materials\grass, a hull ignoring it would fall through the ground.
 XRPHYSICS_API int g_lewd_hull_pass_mtl = 1;
 static xr_vector<u16> g_lewd_hull_pass_idx;
 static u32 g_lewd_hull_pass_skips = 0;
+static bool g_lewd_hull_pass_init = false;
 XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list)
 {
+	g_lewd_hull_pass_init = true;
 	g_lewd_hull_pass_idx.clear();
 	if (!list || !*list)
 		return 0;
@@ -193,6 +197,11 @@ XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list)
 	xr_strcpy(buf, list);
 	for (char* tok = strtok(buf, ",; "); tok; tok = strtok(0, ",; "))
 	{
+		if (strstr(tok, "tree_trunk") || !xr_strcmp(tok, "materials\\grass") || !xr_strcmp(tok, "materials\\earth"))
+		{
+			Msg("! lewd_set_hull_pass_materials: [%s] refused (trunks / terrain must stay solid)", tok);
+			continue;
+		}
 		GameMtlIt it = GMLibrary().GetMaterialIt(tok);
 		if (it == GMLibrary().LastMaterial())
 		{
@@ -224,7 +233,11 @@ static IC CPHObject* lewd_oneway_flag_object(dxGeomUserData* ud)
 // static triangle of material tri_mtl vs the geom of ud: true = no contact (ud's shell is a oneway pusher, material listed)
 static IC bool lewd_hull_pass(dxGeomUserData* ud, u16 tri_mtl)
 {
-	if (!g_lewd_hull_pass_mtl || g_lewd_hull_pass_idx.empty())
+	if (!g_lewd_hull_pass_mtl)
+		return false;
+	if (!g_lewd_hull_pass_init) // default list, resolved by name at the first contact (materials loaded by then)
+		lewd_hull_pass_set("materials\\bush,materials\\bush_sux");
+	if (g_lewd_hull_pass_idx.empty())
 		return false;
 	if (std::find(g_lewd_hull_pass_idx.begin(), g_lewd_hull_pass_idx.end(), tri_mtl) == g_lewd_hull_pass_idx.end())
 		return false;
