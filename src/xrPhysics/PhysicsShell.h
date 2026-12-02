@@ -231,6 +231,10 @@ struct SLewdOnewayStats
 };
 XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out);
 XRPHYSICS_API void lewd_oneway_stats_reset();
+// LEWD t72: static materials a oneway_pusher hull drives through (comma list of game material names) -> count found
+XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list);
+XRPHYSICS_API u32 lewd_hull_pass_skips();
+extern XRPHYSICS_API int g_lewd_hull_pass_mtl;
 XRPHYSICS_API float NonElasticCollisionEnergy(CPhysicsElement* e1, CPhysicsElement* e2, const Fvector& norm);
 
 // norm - from 2 to 1
