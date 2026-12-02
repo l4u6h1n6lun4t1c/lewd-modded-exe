@@ -35,6 +35,7 @@ struct SLewdCamOcclusion
 	float static_radius_max = 0.f;    // non-tree static leaves with sphere radius <= this are skipped too (0 = trees only)
 	bool dynamic = true;              // skip dynamic renderables flagged renderable.lewd_occl_fade (physic objects)
 	float target_clear = 1.5f;        // the last metres before the target are kept, so ground right at the vehicle stays
+	int hold_ms = 400;                // t72: a leaf / object stays cut this long after its last hit (no per-frame pop / flicker)
 };
 extern ENGINE_API SLewdCamOcclusion g_lewd_cam_occlusion;
 // sphere (world) vs capsule Device.vCameraPosition -> g_lewd_cam_occlusion.target
@@ -43,6 +44,8 @@ ENGINE_API bool lewd_cam_occlusion_hit(const Fvector& center, float r);
 // against the box grown by the radius (slab test). Exact for the box, so a big object is only cut when
 // its box really crosses the line, not when its bounding sphere does.
 ENGINE_API bool lewd_cam_occlusion_hit_box(const Fbox& box, const Fmatrix* xform);
+// t72 hysteresis: hit = this frame's test for `key` (visual / object); true while hit or within hold_ms of the last hit
+ENGINE_API bool lewd_cam_occlusion_hold(const void* key, bool hit);
 
 // Igor
 class IRenderVisual;

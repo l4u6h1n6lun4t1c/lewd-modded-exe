@@ -34,6 +34,34 @@ ENGINE_API bool lewd_cam_occlusion_hit(const Fvector& center, float r)
 	return p.distance_to_sqr(center) < rr * rr;
 }
 
+// t72 (owner 2026-12-02, AW t71 clip): with a shaking chase camera the capsule moved a little every frame and
+// leaves / props on its edge were cut and drawn on alternate frames -> flicker. Keep a cut for hold_ms after its
+// last hit. The map is shared by every dsgraph context, so it is locked; entries older than 4 x hold are pruned.
+static xr_map<const void*, u32> s_lewd_occl_last;
+static xrCriticalSection s_lewd_occl_cs;
+static u32 s_lewd_occl_prune = 0;
+ENGINE_API bool lewd_cam_occlusion_hold(const void* key, bool hit)
+{
+	const int hold = g_lewd_cam_occlusion.hold_ms;
+	if (hold <= 0)
+		return hit;
+	const u32 now = Device.dwTimeGlobal;
+	xrCriticalSectionGuard guard(&s_lewd_occl_cs);
+	if (now - s_lewd_occl_prune > 2000)
+	{
+		s_lewd_occl_prune = now;
+		for (auto it = s_lewd_occl_last.begin(); it != s_lewd_occl_last.end();)
+			if (now - it->second > (u32)hold * 4) it = s_lewd_occl_last.erase(it); else ++it;
+	}
+	if (hit)
+	{
+		s_lewd_occl_last[key] = now;
+		return true;
+	}
+	auto it = s_lewd_occl_last.find(key);
+	return it != s_lewd_occl_last.end() && now - it->second < (u32)hold;
+}
+
 ENGINE_API bool lewd_cam_occlusion_hit_box(const Fbox& box, const Fmatrix* xform)
 {
 	const SLewdCamOcclusion& o = g_lewd_cam_occlusion;
