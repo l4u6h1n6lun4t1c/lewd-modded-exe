@@ -160,15 +160,25 @@ void CPHDestroyable::Destroy(u16 source_id/*=u16(-1)*/, LPCSTR section/*="ph_ske
 		// whole volume), so any number of simultaneous breaks costs at most ~the budget. Other destroyables unchanged.
 		static u32 lewd_frame = u32(-1), lewd_used = 0;
 		const u32 LEWD_CHUNKS_PER_FRAME = 160;
+		// t74c (2026-12-03): 1-6 s frames for ~2 min after 20 pieces broke - the debris island, not the spawn frame.
+		// A live-debris estimate (spawned parts decaying with the 6 s autoremove) caps the total: past LEWD_LIVE_MAX
+		// every further breaking piece spawns 1 token part.
+		static float lewd_live = 0.f, lewd_live_t = 0.f;
+		const float LEWD_LIVE_MAX = 350.f;
 		const u32 n_parts = (u32)m_destroyed_obj_visual_names.size();
 		bool lewd = n_parts && (strstr(*m_destroyed_obj_visual_names[0], "lewd_mh") || strstr(*m_destroyed_obj_visual_names[0], "lewd_lb"));
 		u32 step = 1;
 		if (lewd)
 		{
 			if (lewd_frame != Device.dwFrame) { lewd_frame = Device.dwFrame; lewd_used = 0; }
+			float now = Device.fTimeGlobal;
+			lewd_live *= _max(0.f, 1.f - (now - lewd_live_t) / 6.f);
+			lewd_live_t = now;
 			u32 left = lewd_used < LEWD_CHUNKS_PER_FRAME ? LEWD_CHUNKS_PER_FRAME - lewd_used : 0;
 			u32 want = left >= n_parts ? n_parts : (left > 0 ? left : 1);
 			if (lewd_used >= LEWD_CHUNKS_PER_FRAME) want = n_parts > 2 ? 2 : n_parts;    // past the budget: 1-2 token parts
+			if (lewd_live >= LEWD_LIVE_MAX) want = 1;                                     // debris island full: 1 token part
+			else if (lewd_live + want > LEWD_LIVE_MAX) want = _max(1u, (u32)(LEWD_LIVE_MAX - lewd_live));
 			step = (n_parts + want - 1) / want;
 			if (step < 1) step = 1;
 		}
@@ -177,7 +187,7 @@ void CPHDestroyable::Destroy(u16 source_id/*=u16(-1)*/, LPCSTR section/*="ph_ske
 		{
 			if (k % step) continue;
 			GenSpawnReplace(source_id, section, *i);
-			if (lewd) lewd_used++;
+			if (lewd) { lewd_used++; lewd_live += 1.f; }
 		}
 	};
 	///////////////////////////////////////////////////////////////////////////
