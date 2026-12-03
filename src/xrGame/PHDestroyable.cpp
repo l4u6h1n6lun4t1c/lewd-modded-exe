@@ -154,8 +154,31 @@ void CPHDestroyable::Destroy(u16 source_id/*=u16(-1)*/, LPCSTR section/*="ph_ske
 
 	if (IsGameTypeSingle())
 	{
-		for (; e != i; i++)
+		// LEWD 2026-12-03 (A-10 v7 hang: 11 breakable pieces died in one frame -> ~400 debris chunks spawned at once):
+		// a per-frame budget for the debris parts of LEWD breakables (visuals under dynamics\lewd_mh / lewd_lb). Past
+		// LEWD_CHUNKS_PER_FRAME parts in one frame a piece spawns every n-th part only (thinned, still spread over its
+		// whole volume), so any number of simultaneous breaks costs at most ~the budget. Other destroyables unchanged.
+		static u32 lewd_frame = u32(-1), lewd_used = 0;
+		const u32 LEWD_CHUNKS_PER_FRAME = 160;
+		const u32 n_parts = (u32)m_destroyed_obj_visual_names.size();
+		bool lewd = n_parts && (strstr(*m_destroyed_obj_visual_names[0], "lewd_mh") || strstr(*m_destroyed_obj_visual_names[0], "lewd_lb"));
+		u32 step = 1;
+		if (lewd)
+		{
+			if (lewd_frame != Device.dwFrame) { lewd_frame = Device.dwFrame; lewd_used = 0; }
+			u32 left = lewd_used < LEWD_CHUNKS_PER_FRAME ? LEWD_CHUNKS_PER_FRAME - lewd_used : 0;
+			u32 want = left >= n_parts ? n_parts : (left > 0 ? left : 1);
+			if (lewd_used >= LEWD_CHUNKS_PER_FRAME) want = n_parts > 2 ? 2 : n_parts;    // past the budget: 1-2 token parts
+			step = (n_parts + want - 1) / want;
+			if (step < 1) step = 1;
+		}
+		u32 k = 0;
+		for (; e != i; i++, k++)
+		{
+			if (k % step) continue;
 			GenSpawnReplace(source_id, section, *i);
+			if (lewd) lewd_used++;
+		}
 	};
 	///////////////////////////////////////////////////////////////////////////
 	m_flags.set(fl_destroyed,TRUE);
