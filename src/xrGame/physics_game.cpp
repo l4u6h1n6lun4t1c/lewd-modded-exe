@@ -252,7 +252,7 @@ static bool lewd_collide_snd_ok(const dContactGeom* c, const void* key)
 	{
 		dVector3 vel;
 		dBodyGetPointVel(b, c->pos[0], c->pos[1], c->pos[2], vel);
-		if (_abs(dDOT(vel, c->normal)) < g_lewd_collide_snd_min_speed)
+		if (_abs(vel[0] * c->normal[0] + vel[1] * c->normal[1] + vel[2] * c->normal[2]) < g_lewd_collide_snd_min_speed)
 			return false;
 	}
 	if (g_lewd_collide_snd_gap_ms <= 0)
