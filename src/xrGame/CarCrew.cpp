@@ -25,6 +25,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
 #include "../xrphysics/PHCollideValidator.h"
+#include "../xrphysics/icollidevalidator.h"
 #include "../xrphysics/phCharacter.h"
 #include "../xrphysics/iphworld.h"
 #include "stalker_animation_manager.h"
@@ -35,6 +36,7 @@ static const u32 crew_belt_max_time = 120000; // ms a seatbelt holds at most
 static const float crew_belt_omega = 9.f; // spring stiffness (rad/s)
 static const float crew_belt_zeta = 0.8f; // damping ratio
 static const float crew_belt_max_dist = 1.5f; // m pelvis off the seat point
+static const u32 crew_ragdoll_group_min = 1500; // ms a seated-death ragdoll ignores its own car at least
 static const u32 crew_belt_grace = 250; // ms a limit must be exceeded without a break before the belt lets go
 
 struct SCrewBlast
@@ -312,6 +314,20 @@ void CCar::crew_belts_update()
 			if (b.break_force <= 0.f)
 				drop = true; // velocity only, no belt: nothing to log
 		}
+		if (!drop && body && body->isActive() && b.break_force > 0.f && !b.grouped)
+		{
+			CPhysicsShell* car = PPhysicsShell();
+			if (car)
+			{
+				if (!car->IsGroupObject())
+					car->RegisterToCLGroup(RegisterGroup());
+				body->RegisterToCLGroup(car->GetCLGroup());
+				b.grouped = true;
+				b.grouped_at = now;
+				Msg("[LEWD crew] seated death %d: ragdoll ignores its car while the belt holds (min %u ms)", b.npc_id,
+				    crew_ragdoll_group_min);
+			}
+		}
 		if (!drop && body && body->isActive() && b.break_force > 0.f)
 		{
 			CPhysicsElement* pel = body->get_Element("bip01_pelvis");
@@ -376,6 +392,24 @@ void CCar::crew_belts_update()
 		{
 			if (why && b.break_force > 0.f)
 				Msg("[LEWD crew] seatbelt %d released: %s", b.npc_id, why);
+			if (b.grouped && !body)
+			{
+				CAI_Stalker* n2 = crew_stalker_by_id(b.npc_id); // time-limit drops skip the lookup above
+				body = n2 ? n2->PPhysicsShell() : nullptr;
+			}
+			if (b.grouped && body && now < b.grouped_at + crew_ragdoll_group_min)
+			{
+				// belt gone, but the launch window still runs: no spring, still ignoring the car
+				b.break_force = 0.f;
+				b.until = b.grouped_at + crew_ragdoll_group_min;
+				++i;
+				continue;
+			}
+			if (b.grouped && body)
+			{
+				body->collide_class_bits().set(CPHCollideValidator::cbNCGroupObject, FALSE); // collides with the car again
+				Msg("[LEWD crew] seated death %d: ragdoll collides with its car again", b.npc_id);
+			}
 			m_crew_belts.erase(m_crew_belts.begin() + i);
 			continue;
 		}
@@ -582,6 +616,8 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 			b.over_since = 0;
 			b.anchor_set = false;
 			b.anchor.set(0.f, 0.f, 0.f);
+			b.grouped = false;
+			b.grouped_at = 0;
 			// take 7: the seat foot point is ~1 m below a standing gunner's pelvis -> released at once. Anchor = the
 			// pelvis at death (seat pose, before the ragdoll moves), in seat-bone space so it rides with the car.
 			IKinematics* NK = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;

@@ -934,6 +934,8 @@ public:
 		u32 over_since; // 0 = within limits; else time the force / distance limit was first exceeded
 		bool anchor_set; // anchor = pelvis position at death in seat-bone space (else the seat foot point)
 		Fvector anchor;
+		bool grouped; // ragdoll shares the car's collide group (ignores its own car)
+		u32 grouped_at; // Device.dwTimeGlobal when grouped (kept at least crew_ragdoll_group_min ms)
 	};
 
 	// Lua
