@@ -259,6 +259,7 @@ void lewd_tri_meta(dSurfaceParameters* s, const CDB::TRI* T)
 		s->slip1 = lo;
 	}
 }
+static IC CPHObject* lewd_oneway_flag_object(dxGeomUserData* ud); // defined below (t75 build: used before its definition)
 static IC bool lewd_hull_pass_steep(dxGeomUserData* ud, dGeomID g, const dSurfaceParameters& s)
 {
 	if (!g_lewd_hull_pass_steep_grass || !g_lewd_hull_pass_mtl || s.mu2 != 1.f)
