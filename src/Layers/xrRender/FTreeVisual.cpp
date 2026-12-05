@@ -178,6 +178,10 @@ void FTreeVisual::Render(float LOD)
 	RCache.tree.set_m_xform_v(xform_v); // matrix
 #endif
 	float s = ps_r__Tree_SBC;
+	// LEWD B10b: CHARRED trunk - the bark / branch parts of a tree standing in a burnt circle are drawn dark (its leaves
+	// are skipped by lewd_burnt()); scale + bias of rgb, hemi and sun x lewd_char_k (LEWD flamethrowers 2026-12-05)
+	const float lewd_char_k = (!lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z)) ? 0.22f : 1.f;
+	s *= lewd_char_k;
 	RCache.tree.set_m_xform(xform); // matrix
 	RCache.tree.set_consts(tvs.scale, tvs.scale, 0, 0); // consts/scale
 	RCache.tree.set_wave(tvs.wave); // wave

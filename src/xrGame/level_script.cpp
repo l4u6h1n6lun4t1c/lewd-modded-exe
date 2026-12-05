@@ -756,6 +756,8 @@ void burn_area_add(Fvector pos, float radius)
 }
 void burn_area_clear() { g_burn_circles.clear(); }
 int burn_area_count() { return (int)g_burn_circles.size(); }
+// LEWD B10b: this exe also chars tree trunks / branches inside burnt circles (FTreeVisual::Render); scripts check it
+bool burn_area_charred() { return true; }
 
 // LEWD regrow (owner 2026-11-27: trees grow back after N days / on level change): undo lewd_static_hide(group).
 // Returns render triangles restored, -1 when the group is not hidden / out of range.
@@ -3320,6 +3322,7 @@ void CLevel::script_register(lua_State* L)
 			def("burn_area_add", &burn_area_add),            // LEWD B10
 			def("burn_area_clear", &burn_area_clear),
 			def("burn_area_count", &burn_area_count),
+			def("burn_area_charred", &burn_area_charred),     // LEWD B10b
 			//Alundaio: Extend level namespace exports
 #ifdef NAMESPACE_LEVEL_EXPORTS
 			def("send", &g_send), //allow the ability to send netpacket to level
