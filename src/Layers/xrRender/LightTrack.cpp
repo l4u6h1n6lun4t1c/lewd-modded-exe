@@ -422,7 +422,8 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 			if (lewd_sun_static < 0)
 				lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
 			// AW t61/t62: still black after the swap on their runs -> no ray at all for these objects: open sky
-			sun_value = lewd_sun_static == 1 ? 1.f : (!(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
+			// t80: lewd_static_sun (console, 0..1, default 1) scales the open-sky sun of these objects
+			sun_value = lewd_sun_static == 1 ? ps_lewd_static_sun : (!(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
 			                                                collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f);
 		}
 	}
@@ -472,13 +473,15 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 	int _pass = 0;
 	for (int it = 0; it < result_count; it++) if (result[it]) _pass ++;
 	hemi_value = float(_pass) / float(result_count ? result_count : 1);
-	hemi_value *= ps_r2_dhemi_sky_scale;
+	// LEWD t80: lewd_static_hemi (console, 0..1, default 1) scales the open-sky hemi of lewd_light_static objects
+	const float lewd_hemi_k = lewd_sun_static == 1 ? ps_lewd_static_hemi : 1.f;
+	hemi_value *= ps_r2_dhemi_sky_scale * lewd_hemi_k;
 
 	for (int it = 0; it < result_count; it++)
 	{
 		if (result[it])
 		{
-			accum_hemi(hemi_cube, Fvector3().set(hdir[it][0], hdir[it][1], hdir[it][2]), ps_r2_dhemi_sky_scale);
+			accum_hemi(hemi_cube, Fvector3().set(hdir[it][0], hdir[it][1], hdir[it][2]), ps_r2_dhemi_sky_scale * lewd_hemi_k);
 		}
 	}
 }

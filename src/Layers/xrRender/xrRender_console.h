@@ -172,6 +172,8 @@ extern ECORE_API Fvector3 ps_r2_sun_lumscale_color;
 extern ECORE_API float ps_r2_zfill; // .1f
 
 extern ECORE_API float ps_r2_dhemi_sky_scale; // 1.5f
+extern ECORE_API float ps_lewd_static_hemi; // LEWD t80
+extern ECORE_API float ps_lewd_static_sun; // LEWD t80
 extern ECORE_API float ps_r2_dhemi_light_scale; // 1.f
 extern ECORE_API float ps_r2_dhemi_light_flow; // .1f
 extern ECORE_API int ps_r2_dhemi_count; // 5

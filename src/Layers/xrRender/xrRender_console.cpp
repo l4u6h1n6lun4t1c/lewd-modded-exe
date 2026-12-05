@@ -245,6 +245,8 @@ float ps_r2_gmaterial = 2.2f; //
 float ps_r2_zfill = 0.25f; // .1f
 
 float ps_r2_dhemi_sky_scale = 0.08f; // 1.5f
+float ps_lewd_static_hemi = 1.f; // LEWD t80: hemi multiplier for lewd_light_static objects (LightTrack), 1 = unchanged
+float ps_lewd_static_sun = 1.f;  // LEWD t80: sun multiplier for lewd_light_static objects (LightTrack), 1 = unchanged
 float ps_r2_dhemi_light_scale = 0.2f;
 float ps_r2_dhemi_light_flow = 0.1f;
 int ps_r2_dhemi_count = 5; // 5
@@ -1749,6 +1751,8 @@ void xrRender_initconsole()
 #ifndef MASTER_GOLD
 	CMD4(CCC_Integer,	"r2_dhemi_count",		&ps_r2_dhemi_count,			4,		25		);
 	CMD4(CCC_Float,		"r2_dhemi_sky_scale",	&ps_r2_dhemi_sky_scale,		0.0f,	100.f	);
+	CMD4(CCC_Float,		"lewd_static_hemi",	&ps_lewd_static_hemi,		0.0f,	1.f	);
+	CMD4(CCC_Float,		"lewd_static_sun",	&ps_lewd_static_sun,		0.0f,	1.f	);
 	CMD4(CCC_Float,		"r2_dhemi_light_scale",	&ps_r2_dhemi_light_scale,	0,		100.f	);
 	CMD4(CCC_Float,		"r2_dhemi_light_flow",	&ps_r2_dhemi_light_flow,	0,		1.f	);
 	CMD4(CCC_Float,		"r2_dhemi_smooth",		&ps_r2_lt_smooth,			0.f,	10.f	);
