@@ -11,6 +11,13 @@ static Fvector3 corners [8] = {
 	{+1, +1, +1}, {+1, +1, 0.7},
 	{+1, -1, +1}, {+1, -1, 0.7}
 };
+// LEWD t78: start index of the sun cuboid's facetable in the DYNAMIC index stream (set where it is locked).
+// Vanilla drew the cuboid with startIndex 0 and only worked while index 0 of the ring happened to hold an
+// older copy of the same facetable. Anything that locks many dynamic indices (LEWD debris chunks) wraps the
+// ring, puts its own indices at 0, and the cuboid then rasterises garbage triangles: big straight-edged
+// regions without sun (the dark wedge/rectangle after HE hits, bench t74g/t74h).
+static u32 s_cuboid_i_offset = 0;
+
 static u16 facetable[16][3] = {
 	{3, 2, 1},
 	{3, 1, 0},
@@ -410,6 +417,7 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 			u16* pib = RCache.Index.Lock(sizeof(facetable) / sizeof(u16), i_offset);
 			CopyMemory(pib, &facetable, sizeof(facetable));
 			RCache.Index.Unlock(sizeof(facetable) / sizeof(u16));
+			s_cuboid_i_offset = i_offset;
 
 			//corners
 
@@ -512,7 +520,7 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 		else
 			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
 
-		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, s_cuboid_i_offset, 16); // LEWD t78b
 
 		// Fetch4 : disable
 		if (RImplementation.o.HW_smap_FETCH4)
@@ -987,7 +995,7 @@ void CRenderTarget::accum_direct_volumetric(u32 sub_phase, const u32 Offset, con
 		if (ps_r2_ls_flags_ext.is(R2FLAGEXT_SUN_OLD))
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 		else
-			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, s_cuboid_i_offset, 16); // LEWD t78b
 
 		// Fetch4 : disable
 		if (RImplementation.o.HW_smap_FETCH4)
