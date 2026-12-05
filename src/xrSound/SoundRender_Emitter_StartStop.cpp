@@ -29,7 +29,8 @@ void CSoundRender_Emitter::start(ref_sound* _owner, BOOL _loop, float delay)
 	else
 	{
 		m_current_state = _loop ? stStartingLoopedDelayed : stStartingDelayed;
-		fTimeToPropagade = SoundRender->Timer.GetElapsed_sec();
+		// LEWD AUTOTEST: on the game sound clock during loopback capture (3fe76c72), real time otherwise
+		fTimeToPropagade = SoundRender->lewd_game_clock ? SoundRender->fTimer_Value : SoundRender->Timer.GetElapsed_sec();
 	}
 	bStopping = FALSE;
 	bRewind = FALSE;
@@ -59,7 +60,8 @@ void CSoundRender_Emitter::rewind()
 {
 	bStopping = FALSE;
 
-	float fTime = SoundRender->Timer.GetElapsed_sec();
+	// LEWD AUTOTEST: same clock as fTimeStarted / fTimer_Value during loopback capture (3fe76c72)
+	float fTime = SoundRender->lewd_game_clock ? SoundRender->fTimer_Value : SoundRender->Timer.GetElapsed_sec();
 	float fDiff = fTime - fTimeStarted;
 	fTimeStarted += fDiff;
 	fTimeToStop += fDiff;
