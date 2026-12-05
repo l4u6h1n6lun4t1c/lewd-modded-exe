@@ -199,6 +199,8 @@ extern int SchedulerBatchSize;
 extern BOOL SchedulerLog;
 extern int g_lewd_car_contact_cb; // LEWD B2 (Car.cpp)
 extern float g_lewd_collide_snd_min_speed; // LEWD t72 (physics_game.cpp): collide sound gate
+extern float g_lewd_debris_min_imp; // LEWD t79 (PHDestroyable.cpp): min share of the hit impulse for far debris parts
+extern float g_lewd_debris_max_vel; // LEWD t79 (PHDestroyable.cpp): launch speed cap of LEWD debris parts (m/s)
 extern int g_lewd_collide_snd_gap_ms;
 extern int g_lewd_ptc_frame_cap; // LEWD t83b (physics_game.cpp): collide particle groups per frame
 extern int g_lewd_camera_cull; // LEWD B12 (level_script.cpp)
@@ -3380,6 +3382,8 @@ void CCC_RegisterCommands()
 	// LEWD B2: 1 = car_on_contact works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_car_contact_cb", &g_lewd_car_contact_cb, 0, 1);
 	CMD4(CCC_Float, "lewd_collide_snd_min_speed", &g_lewd_collide_snd_min_speed, 0.f, 10.f);
+	CMD4(CCC_Float, "lewd_debris_min_imp", &g_lewd_debris_min_imp, 0.f, 1.f);
+	CMD4(CCC_Float, "lewd_debris_max_vel", &g_lewd_debris_max_vel, 0.f, 100.f);
 	CMD4(CCC_Integer, "lewd_collide_snd_gap_ms", &g_lewd_collide_snd_gap_ms, 0, 2000);
 	CMD4(CCC_Integer, "lewd_ptc_frame_cap", &g_lewd_ptc_frame_cap, 0, 1000);
 	CMD4(CCC_Integer, "lewd_hull_ignore_mtl", &g_lewd_hull_pass_mtl, 0, 1);
