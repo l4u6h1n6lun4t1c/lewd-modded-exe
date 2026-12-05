@@ -39,6 +39,12 @@ void CSoundRender_Core::update(const Fvector& P, const Fvector& D, const Fvector
 
 	bLocked = TRUE;
 	float new_tm = Timer.GetElapsed_sec();
+	if (lewd_game_clock)
+	{
+		if (lewd_snd_clock <= 0.f)
+			lewd_snd_clock = new_tm;
+		new_tm = lewd_snd_clock;
+	}
 	fTimer_Delta = new_tm - fTimer_Value;
 	//.	float dt					= float(Timer_Delta)/1000.f;
 	float dt_sec = fTimer_Delta;

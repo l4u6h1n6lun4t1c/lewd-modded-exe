@@ -422,6 +422,7 @@ void CSoundRender_CoreA::_initialize(int stage)
 					fwrite(&rate, 4, 1, lewd_wav); fwrite(&byterate, 4, 1, lewd_wav); fwrite(&align, 2, 1, lewd_wav);
 					fwrite(&bits, 2, 1, lewd_wav); fwrite("data", 1, 4, lewd_wav); fwrite(&zero, 4, 1, lewd_wav);
 					g_lewd_audio_samples = 0;
+					lewd_game_clock = true;      // emitters on the game clock too (see SoundRender_Core.h)
 				}
 				Msg("LEWD AUTOTEST: game-clock sound (loopback) -> %s", wav);
 			}
@@ -571,6 +572,8 @@ void CSoundRender_CoreA::lewd_frame_end()
 	((LPALCRENDERSAMPLESSOFT)lewd_render)(pDevice, buf, n);
 	fwrite(buf, sizeof(short) * 2, n, lewd_wav);
 	g_lewd_audio_samples += n;
+	if (lewd_game_clock && lewd_snd_clock > 0.f)
+		lewd_snd_clock += 0.033f;
 }
 
 void CSoundRender_CoreA::lewd_wav_close()
