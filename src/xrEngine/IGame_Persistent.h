@@ -28,6 +28,9 @@ struct SBurnCircle
 };
 ENGINE_API extern xr_vector<SBurnCircle> g_burn_circles;
 ENGINE_API bool burn_circles_hit(float x, float z);
+// LEWD B10c: how deep a point lies in the burnt ground: 0 outside every circle, 1 at a centre (max over the circles,
+// 1 - d / r). The grass uses it for a soft rim instead of a hard cut.
+ENGINE_API float burn_circles_depth(float x, float z);
 
 class ENGINE_API IGame_Persistent :
 #ifndef _EDITOR

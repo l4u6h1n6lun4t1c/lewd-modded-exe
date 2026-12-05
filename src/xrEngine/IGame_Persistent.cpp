@@ -662,3 +662,16 @@ ENGINE_API bool burn_circles_hit(float x, float z)
 	}
 	return false;
 }
+ENGINE_API float burn_circles_depth(float x, float z)
+{
+	float best = 0.f;
+	for (const SBurnCircle& c : g_burn_circles)
+	{
+		float dx = x - c.x, dz = z - c.z;
+		float d2 = dx * dx + dz * dz;
+		if (d2 >= c.r2 || c.r2 <= 0.f) continue;
+		float k = 1.f - _sqrt(d2 / c.r2);
+		if (k > best) best = k;
+	}
+	return best;
+}

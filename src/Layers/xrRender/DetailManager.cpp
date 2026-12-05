@@ -386,15 +386,37 @@ void CDetailManager::UpdateVisibleM()
 								Item.alpha_target = 0;
 								continue;
 							}
-							// LEWD B10: grass inside a burnt circle is gone
-							if (!g_burn_circles.empty() && burn_circles_hit(Item.mRotY.c.x, Item.mRotY.c.z))
+							// LEWD B10: grass inside a burnt circle is gone.
+							// B10c (flamer Cordon run 2026-12-05: the cut read as a pale hard-edged patch): soft rim.
+							// The inner 65 % of the radius is bare; across the outer 35 % a stable per-blade hash thins
+							// the grass out (fewer blades toward the centre) and the blades left are shorter (scorched).
+							float burn_scale = 1.f;
+							if (!g_burn_circles.empty())
 							{
-								Item.alpha_target = 0;
-								continue;
+								float depth = burn_circles_depth(Item.mRotY.c.x, Item.mRotY.c.z);
+								if (depth > 0.f)
+								{
+									const float rim = 0.35f;
+									float t = depth >= rim ? 1.f : depth / rim;      // 0 at the rim .. 1 bare
+									t = t * t * (3.f - 2.f * t);                      // smoothstep
+									u32 bi = (u32)(siIT - &(*sp.items.begin()));
+									u32 ph = (u32)iFloor(Item.mRotY.c.x * 64.f) * 73856093u ^ (u32)iFloor(Item.mRotY.c.z * 64.f) * 19349663u;
+									u32 bh = (ph ^ (bi * 0x9E3779B9u)) * 0x85EBCA6Bu;
+									bh ^= bh >> 13;
+									float v = (bh & 0xFFFFFF) * (1.f / 16777216.f);
+									if (t >= 1.f || v < t)
+									{
+										Item.alpha_target = 0;
+										continue;
+									}
+									burn_scale = 1.f - 0.6f * t;
+								}
 							}
 
 							u32 vis_id = 0;
 							if (ssa > r_ssaCHEAP) vis_id = Item.vis_ID;
+
+							Item.scale_calculated *= burn_scale;   // LEWD B10c: shorter blades on the burnt rim
 
 							sp.r_items[vis_id].push_back(*siIT);
 							
