@@ -35,6 +35,11 @@ public:
 	CTimer Timer;
 	float fTimer_Value;
 	float fTimer_Delta;
+	// LEWD AUTOTEST loopback capture: the WAV gets 33 ms per GAME frame, so the emitters must run on the same clock
+	// (on the real-time Timer a slow bench - 41 s game in 197 s real - lets every 3D sound run out long before it is
+	// rendered: the capture goes silent mid-take). lewd_snd_clock advances 33 ms per rendered frame.
+	bool lewd_game_clock = false;
+	float lewd_snd_clock = 0.f;
 	sound_event* Handler;
 	xr_map<int, std::pair<float, float>> s_ai_ranges; // game_type -> (min_m, max_m), written by script, read once at emitter start
 protected:
