@@ -324,6 +324,13 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate* dn)
 	// LEWD: for those (LEWD Levels) pieces only, the fatal-hit impulse falls off with the chunk's distance d from
 	// the hit point: k = 1 / (1 + (d/r)^2), r = the parent visual's bounding radius (0.5..5 m). Vanilla
 	// destroyables keep the old "same impulse for every part".
+	// LEWD t79 (LL 2026-12-05: parts spawned far from the hit got ~0 impulse, started at rest and auto-slept in
+	// mid-air): k never drops below lewd_debris_min_imp (console, default 0.3; 0 = the old pure falloff)
+	extern float g_lewd_debris_min_imp;
+	// ... and (12-03: 30-40 m flying plates) the impulse a LEWD part gets is capped so its launch speed stays under
+	// lewd_debris_max_vel (console, default 9 m/s = LL's kick cap; 0 = no cap): directed + random <= vmax * mass.
+	// The impulse is a force for the next step, so the cap is on the impulse, not on a velocity set here.
+	extern float g_lewd_debris_max_vel;
 	float lewd_imp_r = 1.f;
 	if (lewd_oneway_part && PPhysicsShellHolder()->Visual())
 		lewd_imp_r = _min(_max(PPhysicsShellHolder()->Visual()->getVisData().sphere.R, 0.5f), 5.f);
@@ -343,11 +350,19 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate* dn)
 			if (lewd_oneway_part)
 			{
 				const float d = e->mass_Center().distance_to(pos) / lewd_imp_r;
-				lewd_k = 1.f / (1.f + d * d);
+				lewd_k = _max(1.f / (1.f + d * d), g_lewd_debris_min_imp);
 			}
-			e->applyImpulseVsGF(pos, m_fatal_hit.direction(),
-			                    m_fatal_hit.phys_impulse() * imp_transition_factor * lewd_k);
-			random_hit += random_hit_imp * m_fatal_hit.phys_impulse() * lewd_k;
+			float lewd_dir_imp = m_fatal_hit.phys_impulse() * imp_transition_factor * lewd_k;
+			float lewd_rnd_imp = random_hit_imp * m_fatal_hit.phys_impulse() * lewd_k;
+			if (lewd_oneway_part && g_lewd_debris_max_vel > 0.f)
+			{
+				const float cap = g_lewd_debris_max_vel * e->getMass();
+				lewd_dir_imp = _min(lewd_dir_imp, cap);
+				random_hit = _min(random_hit, _max(cap - lewd_dir_imp, 0.f));
+				lewd_rnd_imp = _min(lewd_rnd_imp, _max(cap - lewd_dir_imp - random_hit, 0.f));
+			}
+			e->applyImpulseVsGF(pos, m_fatal_hit.direction(), lewd_dir_imp);
+			random_hit += lewd_rnd_imp;
 		}
 		Fvector rnd_dir;
 		rnd_dir.random_dir();
@@ -393,6 +408,9 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate* dn)
 		}
 	}
 }
+
+float g_lewd_debris_max_vel = 9.f;  // LEWD t79: launch speed cap of LEWD debris parts (console lewd_debris_max_vel)
+float g_lewd_debris_min_imp = 0.3f; // LEWD t79: floor of the LEWD debris impulse falloff (console lewd_debris_min_imp)
 
 void CPHDestroyable::NotificateDestroy(CPHDestroyableNotificate* dn)
 {
