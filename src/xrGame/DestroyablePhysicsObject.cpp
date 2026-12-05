@@ -6,6 +6,7 @@
 #include "hit_immunity.h"
 #include "damage_manager.h"
 #include "DestroyablePhysicsObject.h"
+#include "PHSoundPlayer.h"
 #include "ParticlesObject.h"
 #include "GamePersistent.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
@@ -114,7 +115,7 @@ void CDestroyablePhysicsObject::Destroy()
 	const CGameObject* who_object = smart_cast<const CGameObject*>(FatalHit().initiator());
 	callback(GameObject::eDeath)(lua_game_object(), who_object ? who_object->lua_game_object() : 0);
 	CPHDestroyable::Destroy(ID(), "physic_destroyable_object");
-	if (m_destroy_sound._handle())
+	if (m_destroy_sound._handle() && lewd_sound_budget(this))
 	{
 		m_destroy_sound.play_at_pos(this, Position());
 	}
