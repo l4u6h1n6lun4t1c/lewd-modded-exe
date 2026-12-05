@@ -330,7 +330,8 @@ void TContactShotMark(CDB::TRI* T, dContactGeom* c)
 				{
 					if (vel_cret > other_mtl->fCollisionSoundVel)
 					{
-						if (!mtl_pair->CollideSounds.empty())
+						CPhysicsShellHolder* lewd_sh = data->ph_ref_object ? dynamic_cast<CPhysicsShellHolder*>(data->ph_ref_object) : nullptr;
+						if (!mtl_pair->CollideSounds.empty() && lewd_sound_budget(lewd_sh))
 						{
 							float volume = collide_volume_min + vel_cret * (collide_volume_max - collide_volume_min) / (
 								_sqrt(mass_limit) * default_l_limit - Pars::vel_cret_sound);
