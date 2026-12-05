@@ -20,6 +20,7 @@ shared_str c_c_scale;
 shared_str c_c_sun;
 
 shared_str c_prev_wave;
+shared_str c_lewd_tree_char; // LEWD B10d: x = char strength 0..1, y = char top height (m above the tree origin)
 shared_str c_prev_wind;
 
 shared_str c_c_PrevBendersPos;
@@ -115,6 +116,7 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	c_c_sun = "c_sun";
 
 	c_prev_wave = "prev_wave";
+	c_lewd_tree_char = "lewd_tree_char";
 	c_prev_wind = "prev_wind";
 
 	c_c_PrevBendersPos = "benders_prevpos";
@@ -180,8 +182,17 @@ void FTreeVisual::Render(float LOD)
 	float s = ps_r__Tree_SBC;
 	// LEWD B10b: CHARRED trunk - the bark / branch parts of a tree standing in a burnt circle are drawn dark (its leaves
 	// are skipped by lewd_burnt()); scale + bias of rgb, hemi and sun x lewd_char_k (LEWD flamethrowers 2026-12-05)
-	const float lewd_char_k = (!lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z)) ? 0.22f : 1.f;
-	s *= lewd_char_k;
+	const bool lewd_char = !lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z);
+	// B10d (green #2, 2026-12-05): the whole-instance x0.22 had no height falloff. Per-instance now only a mild soot dim
+	// (x0.6, no edge possible); the real char is a HEIGHT ramp in the tree shaders: full at the base, none at a per-tree
+	// jittered 1.5-2.5 m (lewd_tree_char.y), fed to any tree vs that declares "uniform float4 lewd_tree_char;"
+	// (shaders without it simply ignore the constant)
+	s *= lewd_char ? 0.6f : 1.f;
+	{
+		const u32 hsh = u32(_abs(xform.c.x) * 73.f) * 2654435761u ^ u32(_abs(xform.c.z) * 37.f) * 40503u;
+		const float top = 1.5f + float(hsh % 1000u) / 1000.f;
+		RCache.set_c(c_lewd_tree_char, lewd_char ? 0.85f : 0.f, top, 0.f, 0.f);
+	}
 	RCache.tree.set_m_xform(xform); // matrix
 	RCache.tree.set_consts(tvs.scale, tvs.scale, 0, 0); // consts/scale
 	RCache.tree.set_wave(tvs.wave); // wave
