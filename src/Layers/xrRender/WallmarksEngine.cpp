@@ -252,6 +252,31 @@ void CWallmarksEngine::AddWallmark_internal(CDB::TRI* pTri, const Fvector* pVert
 	if (ttl) W->m_fTimeEnd = ttl;
 	RecurseTri(0, mView, *W);
 
+	// LEWD box fill (flamethrower scorch 2026-12-05): RecurseTri only walks triangles ADJACENT to the hit one, so a
+	// separate mesh in the decal square (road / path strip over the terrain) cut the decal along a straight line.
+	// Also seed every unvisited triangle of the box query that faces the decal normal (<= ~45 deg) and lies close to
+	// the contact plane (|distance| < half size), so through-projection onto surfaces far behind / below stays off.
+	{
+		Fvector* v_data = sml_collector.getV();
+		const u32 tcnt = (u32)sml_collector.getTS();
+		for (u32 t = 1; t < tcnt; t++)
+		{
+			CDB::TRI* T = sml_collector.getT() + t;
+			if (T->dummy) continue;
+			const Fvector& a = v_data[T->verts[0]];
+			const Fvector& b = v_data[T->verts[1]];
+			const Fvector& c = v_data[T->verts[2]];
+			Fvector n;
+			n.mknormal(a, b, c);
+			if (n.dotproduct(sml_normal) < 0.7f) continue;
+			Fvector ctr, d;
+			ctr.add(a, b).add(c).div(3.f);
+			d.sub(ctr, contact_point);
+			if (_abs(d.dotproduct(sml_normal)) > sz * 0.5f) continue;
+			RecurseTri(t, mView, *W);
+		}
+	}
+
 	// calc sphere
 	if (W->verts.size() < 3)
 	{
