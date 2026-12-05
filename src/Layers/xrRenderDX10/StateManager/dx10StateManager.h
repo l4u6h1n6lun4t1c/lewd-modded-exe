@@ -10,6 +10,9 @@ public:
 
 	//	Set all states to default
 	void Reset();
+
+	//	LEWD debris (t77): after a whole-object copy restore (StateManager = saved) re-send every state on the next Apply
+	void ForceApplyAll() { m_bRSNeedApply = m_bDSSNeedApply = m_bBSNeedApply = true; }
 	//	Sends states to DX10 runtime, creates new state objects if nesessary
 	void Apply();
 

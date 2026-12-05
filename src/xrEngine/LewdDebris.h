@@ -118,4 +118,8 @@ extern ENGINE_API float ps_lewd_debris_life_max;   // lewd_debris_life_max, s
 extern ENGINE_API float ps_lewd_debris_fade;       // lewd_debris_fade, s of shrink at the end of life
 extern ENGINE_API float ps_lewd_debris_hemi;       // lewd_debris_hemi, ambient (hemi) term for the chunks
 extern ENGINE_API float ps_lewd_debris_sun;
+// lewd_debris_skip (t77 bisect of the dark ground rectangle after a burst, R4): 1 no draw call, 2 keep the object
+// lighting terms (no o_hemi/o_sun override), 4 no m_wvp_prev / prev world, 8 no bus_object.apply(nullptr),
+// 16 stencil off for the chunks, 32 old end state (no full state restore: CULL_CCW + identity world), 64 no apply_lmaterial
+extern ENGINE_API int ps_lewd_debris_skip;
 extern ENGINE_API int ps_lewd_debris_dbg;         // lewd_debris_dbg, 1 = log every draw batch (R4)        // lewd_debris_sun, sun term for the chunks

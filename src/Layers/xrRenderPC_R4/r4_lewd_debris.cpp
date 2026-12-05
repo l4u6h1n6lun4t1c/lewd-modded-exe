@@ -363,6 +363,13 @@ void lewd_debris_render()
 		bool hot_own;
 		Fmatrix w_prev;
 	} saved;
+	// t77 (bench t74g: a straight-edged dark rectangle over ground, grass and trees for the 3-7 s chunk life,
+	// gone with lewd_debris_draw 0 or no burst): hand back the WHOLE pipeline state cache (raster / depth-stencil /
+	// blend objects + descriptions, stencil ref, sample mask, scissor override) and the world matrix the frame had
+	// before the draw, not a fixed CULL_CCW + identity. lewd_debris_skip bits bisect the rest (LewdDebris.h).
+	const int skip = ps_lewd_debris_skip;
+	const dx10StateManager saved_sm = StateManager;
+	const Fmatrix saved_w = RCache.xforms.m_w;
 	saved.hemi = RImplementation.o_hemi;
 	saved.sun = RImplementation.o_sun;
 	CopyMemory(saved.cube, RImplementation.o_hemi_cube, sizeof(saved.cube));
@@ -371,12 +378,16 @@ void lewd_debris_render()
 	const bool dbg = ps_lewd_debris_dbg != 0;
 
 	// flat lighting terms (as apply_object would set them from an object's light track)
-	RImplementation.o_hemi = ps_lewd_debris_hemi;
-	RImplementation.o_sun = ps_lewd_debris_sun;
-	RImplementation.o_hotness_own = false;
-	for (int f = 0; f < CROS_impl::NUM_FACES; ++f)
-		RImplementation.o_hemi_cube[f] = ps_lewd_debris_hemi;
-	RCache.bus_object.apply(nullptr);
+	if (!(skip & 2))
+	{
+		RImplementation.o_hemi = ps_lewd_debris_hemi;
+		RImplementation.o_sun = ps_lewd_debris_sun;
+		RImplementation.o_hotness_own = false;
+		for (int f = 0; f < CROS_impl::NUM_FACES; ++f)
+			RImplementation.o_hemi_cube[f] = ps_lewd_debris_hemi;
+	}
+	if (!(skip & 8))
+		RCache.bus_object.apply(nullptr);
 
 	for (u32 m = 0; m < n_mat; ++m)
 	{
@@ -455,7 +466,9 @@ void lewd_debris_render()
 				RCache.set_Element(E, pass);
 				RCache.set_Geometry(s_geom);
 				RCache.set_xform_world(Fidentity); // vertices are already in world space
-				if (RImplementation.o.ssfx_motionvectors)
+				if (skip & 16)
+					RCache.set_Stencil(FALSE);
+				if (RImplementation.o.ssfx_motionvectors && !(skip & 4))
 				{
 					RCache.set_xform_world_prev(Fidentity);
 					Fmatrix wvp_prev;
@@ -463,15 +476,26 @@ void lewd_debris_render()
 					RCache.set_c("m_wvp_prev", wvp_prev); // as CSkeletonX does for its models
 				}
 				RCache.set_CullMode(CULL_NONE); // after set_Element: the pass restores its rasterizer state
-				RImplementation.apply_lmaterial();
-				RCache.Render(D3DPT_TRIANGLELIST, v_off, 0, n_verts, i_off, n_idx / 3);
+				if (!(skip & 64))
+					RImplementation.apply_lmaterial();
+				if (!(skip & 1))
+					RCache.Render(D3DPT_TRIANGLELIST, v_off, 0, n_verts, i_off, n_idx / 3);
 			}
 			RCache.stat.r.s_dynamic.add(nb * TV);
 			++s_stat_batches;
 		}
 	}
-	RCache.set_CullMode(CULL_CCW);
-	RCache.set_xform_world(Fidentity);
+	if (skip & 32)
+	{
+		RCache.set_CullMode(CULL_CCW); // t76 end state
+		RCache.set_xform_world(Fidentity);
+	}
+	else
+	{
+		StateManager = saved_sm; // t77: the frame's own pipeline state again
+		StateManager.ForceApplyAll();
+		RCache.set_xform_world(saved_w);
+	}
 
 	// hand the lighting terms back (see SSaved above), so the next draw that only calls
 	// apply_lmaterial() sees exactly what it would have seen without the debris
@@ -479,7 +503,7 @@ void lewd_debris_render()
 	RImplementation.o_sun = saved.sun;
 	CopyMemory(RImplementation.o_hemi_cube, saved.cube, sizeof(saved.cube));
 	RImplementation.o_hotness_own = saved.hot_own;
-	if (RImplementation.o.ssfx_motionvectors)
+	if (RImplementation.o.ssfx_motionvectors && !(skip & 4))
 		RCache.set_xform_world_prev(saved.w_prev);
 }
 

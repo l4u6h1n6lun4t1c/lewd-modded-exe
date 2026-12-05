@@ -19,6 +19,7 @@ ENGINE_API float ps_lewd_debris_fade = 0.8f;
 ENGINE_API float ps_lewd_debris_hemi = 0.6f;
 ENGINE_API float ps_lewd_debris_sun = 0.75f;
 ENGINE_API int ps_lewd_debris_dbg = 0;
+ENGINE_API int ps_lewd_debris_skip = 0; // t77 bisect bitmask, see LewdDebris.h
 
 namespace
 {
