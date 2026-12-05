@@ -35,6 +35,7 @@
 #include "sight_manager_space.h"
 #include "script_attachment_manager.h"
 #include "WeaponBinoculars.h"
+#include "shader_bus_script.h"
 
 using namespace luabind;
 
@@ -50,6 +51,9 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
 		     SAFE_WRAP((u32 (CScriptGameObject::*)(LPCSTR, u32, ESoundTypes, u32, u32, u32, LPCSTR))(&CScriptGameObject::
 		     add_combat_sound)))
 		.def("remove_sound", SAFE_WRAP(&CScriptGameObject::remove_sound))
+		// LEWD t80: per-object base colour tint (shader_bus lane obj_lewd_tint, applied in pack_gbuffer)
+		.def("set_visual_tint", &lewd_set_visual_tint)
+		.def("clear_visual_tint", &lewd_clear_visual_tint)
 		.def("set_sound_mask", SAFE_WRAP(&CScriptGameObject::set_sound_mask))
 		.def("play_sound", SAFE_WRAP((void (CScriptGameObject::*)(u32))(&CScriptGameObject::play_sound)))
 		.def("play_sound", SAFE_WRAP((void (CScriptGameObject::*)(u32, u32))(&CScriptGameObject::play_sound)))

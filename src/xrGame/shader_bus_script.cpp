@@ -430,6 +430,39 @@ static ::luabind::object bus_list_registered(lua_State* L)
 }
 
 #pragma optimize("s",on)
+// LEWD t80 (LL 2026-12-05: darken burnt remains, fix pink unlit planks after the collapse swap): per-object tint of
+// the base colour of an object's WHOLE visual (physic objects, static props, NPC bodies - anything a game_object wraps).
+// It rides the obj_lewd_tint shader-bus lane, so it costs nothing until a shader declares bus_obj_lewd_tint; the
+// gbuffer shader (pack_gbuffer) applies it to every deferred draw of the object.
+// Lane value = (1 - r, 1 - g, 1 - b, a_char): all zero (the default of every object without its own value, and of
+// static level geometry) is untouched. Shader: c *= 1 - v.rgb; c = lerp(c, charcoal(c), v.w).
+static u32 lewd_tint_token()
+{
+	static u32 token = 0;
+	if (!token)
+		token = ShaderBus::register_engine("obj_lewd_tint",
+		                                   "LEWD per-object base colour tint: rgb = 1 - multiplier, w = char blend (0 = none)");
+	return token;
+}
+
+void lewd_set_visual_tint(CScriptGameObject* obj, float r, float g, float b, float a_char)
+{
+	if (!obj)
+		return;
+	clamp(r, 0.f, 4.f);
+	clamp(g, 0.f, 4.f);
+	clamp(b, 0.f, 4.f);
+	clamp(a_char, 0.f, 1.f);
+	ShaderBus::set_object(lewd_tint_token(), bus_renderable(obj), 1.f - r, 1.f - g, 1.f - b, a_char);
+}
+
+void lewd_clear_visual_tint(CScriptGameObject* obj)
+{
+	if (!obj)
+		return;
+	ShaderBus::clear_object(lewd_tint_token(), bus_renderable(obj));
+}
+
 void shader_bus_registrator::script_register(lua_State* L)
 {
 	module(L, "shader_bus")
