@@ -37,13 +37,6 @@ const float W_DIST_FADE = 15.f;
 const float W_DIST_FADE_SQR = W_DIST_FADE * W_DIST_FADE;
 const float I_DIST_FADE_SQR = 1.f / W_DIST_FADE_SQR;
 const int MAX_TRIS = 1024 * 16;
-// LEWD t81 (AW t80d/t80g driver faults at an HE decal on a bush): one static wallmark had no size cap; the render
-// loop flushes only BETWEEN wallmarks, so a single one over MAX_TRIS*3 verts writes past the locked stream.
-// RecurseTri stops adding at LEWD_WM_MAX_VERTS (one clipped tri adds <= 15 verts, so it stays below MAX_TRIS*3);
-// the box fill stops seeding at LEWD_WM_FILL_MAX_VERTS.
-static const u32 LEWD_WM_MAX_VERTS = MAX_TRIS * 3 - 64;
-static const u32 LEWD_WM_FILL_MAX_VERTS = 4096;
-static bool lewd_wm_cap_logged = false;
 
 IC bool operator ==(const CWallmarksEngine::wm_slot* slot, const ref_shader& shader) { return slot->shader == shader; }
 
@@ -142,15 +135,6 @@ void CWallmarksEngine::RecurseTri(u32 t, Fmatrix& mView, CWallmarksEngine::stati
 {
 	CDB::TRI* T = sml_collector.getT() + t;
 	if (T->dummy) return;
-	if (W.verts.size() >= LEWD_WM_MAX_VERTS) // LEWD t81: size cap, the rest of the decal is clipped
-	{
-		if (!lewd_wm_cap_logged)
-		{
-			lewd_wm_cap_logged = true;
-			Msg("! LEWD wallmark: one static wallmark reached %u verts - rest clipped (logged once)", (u32)W.verts.size());
-		}
-		return;
-	}
 	T->dummy = 0xffffffff;
 
 	// Some vars
@@ -277,7 +261,6 @@ void CWallmarksEngine::AddWallmark_internal(CDB::TRI* pTri, const Fvector* pVert
 		const u32 tcnt = (u32)sml_collector.getTS();
 		for (u32 t = 1; t < tcnt; t++)
 		{
-			if (W->verts.size() >= LEWD_WM_FILL_MAX_VERTS) break; // LEWD t81: no more seeding on dense meshes (bushes)
 			CDB::TRI* T = sml_collector.getT() + t;
 			if (T->dummy) continue;
 			const Fvector& a = v_data[T->verts[0]];
@@ -467,7 +450,6 @@ void CWallmarksEngine::Render()
 				float ssa = W->bounds.R * W->bounds.R / dst;
 				if (ssa >= ssaCLIP)
 				{
-					if (W->verts.size() >= (MAX_TRIS * 3)) { w_it++; continue; } // LEWD t81: never overflow the stream
 					u32 w_count = u32(w_verts - w_start);
 					if ((w_count + W->verts.size()) >= (MAX_TRIS * 3))
 					{
