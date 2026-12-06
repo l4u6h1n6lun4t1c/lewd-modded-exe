@@ -37,6 +37,14 @@ const float W_DIST_FADE = 15.f;
 const float W_DIST_FADE_SQR = W_DIST_FADE * W_DIST_FADE;
 const float I_DIST_FADE_SQR = 1.f / W_DIST_FADE_SQR;
 const int MAX_TRIS = 1024 * 16;
+// LEWD (t80 TDR / nvwgf2umx AV, 2026-12-06): Render() locks MAX_TRIS*3 verts and only flushes BETWEEN wallmarks, so one
+// wallmark with more verts than that writes past the locked buffer. Hard per-wallmark cap well below it (also bounds
+// the RecurseTri recursion depth); box-fill seeding only for big decals on moderate meshes.
+// (port of 44466429 from feat/wallmark-box-fill onto this branch's older Render(); + a log line when the cap clips)
+constexpr const u32 LEWD_WM_MAX_VERTS = MAX_TRIS * 3 / 4;     // 12288 verts = 4096 tris
+constexpr const u32 LEWD_BOXFILL_MAX_QUERY_TRIS = 4096;
+constexpr const float LEWD_BOXFILL_MIN_SIZE = 0.5f;
+static bool lewd_wm_cap_logged = false;
 
 IC bool operator ==(const CWallmarksEngine::wm_slot* slot, const ref_shader& shader) { return slot->shader == shader; }
 
@@ -136,6 +144,16 @@ void CWallmarksEngine::RecurseTri(u32 t, Fmatrix& mView, CWallmarksEngine::stati
 	CDB::TRI* T = sml_collector.getT() + t;
 	if (T->dummy) return;
 	T->dummy = 0xffffffff;
+	if (W.verts.size() + 15 > LEWD_WM_MAX_VERTS) // a clipped tri fans to <= 5 tris = 15 verts
+	{
+		if (!lewd_wm_cap_logged)
+		{
+			lewd_wm_cap_logged = true;
+			Msg("! LEWD wallmark: one static wallmark reached %u verts (cap %u) - rest clipped (logged once)",
+			    (u32)W.verts.size(), LEWD_WM_MAX_VERTS);
+		}
+		return;
+	}
 
 	// Some vars
 	u32* v_ids = T->verts;
@@ -256,6 +274,7 @@ void CWallmarksEngine::AddWallmark_internal(CDB::TRI* pTri, const Fvector* pVert
 	// separate mesh in the decal square (road / path strip over the terrain) cut the decal along a straight line.
 	// Also seed every unvisited triangle of the box query that faces the decal normal (<= ~45 deg) and lies close to
 	// the contact plane (|distance| < half size), so through-projection onto surfaces far behind / below stays off.
+	if (sz >= LEWD_BOXFILL_MIN_SIZE && (u32)sml_collector.getTS() <= LEWD_BOXFILL_MAX_QUERY_TRIS + 1)
 	{
 		Fvector* v_data = sml_collector.getV();
 		const u32 tcnt = (u32)sml_collector.getTS();
@@ -273,6 +292,7 @@ void CWallmarksEngine::AddWallmark_internal(CDB::TRI* pTri, const Fvector* pVert
 			ctr.add(a, b).add(c).div(3.f);
 			d.sub(ctr, contact_point);
 			if (_abs(d.dotproduct(sml_normal)) > sz * 0.5f) continue;
+			if (W->verts.size() + 15 > LEWD_WM_MAX_VERTS) break;
 			RecurseTri(t, mView, *W);
 		}
 	}
@@ -450,6 +470,7 @@ void CWallmarksEngine::Render()
 				float ssa = W->bounds.R * W->bounds.R / dst;
 				if (ssa >= ssaCLIP)
 				{
+					if (W->verts.size() >= (MAX_TRIS * 3)) { w_it++; continue; } // LEWD: never write one wallmark past the locked buffer
 					u32 w_count = u32(w_verts - w_start);
 					if ((w_count + W->verts.size()) >= (MAX_TRIS * 3))
 					{
