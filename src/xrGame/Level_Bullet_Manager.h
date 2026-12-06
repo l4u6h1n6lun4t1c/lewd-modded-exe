@@ -7,6 +7,7 @@
 
 #include "weaponammo.h"
 #include "tracer.h"
+#include <mutex>
 
 //коэфициенты и параметры патрона
 struct SBullet_Hit
@@ -152,6 +153,23 @@ protected:
 	//.	xrCriticalSection		m_Lock				;
 
 	BulletVec m_Bullets; // working set, locked
+	// LEWD t81 (AW t80h dump, 2026-12-06): with mtBullets ObjectHit runs on the parallel worker thread (UpdateWorkload in
+	// Device.seqParallel). It called the Lua bullet_on_hit callback (_g.CBulletManager__ObjectHit) right there, so mod
+	// Lua (spawns, visuals, script attachments, Lua GC) ran concurrently with the main thread and the renderer
+	// (nvwgf2umx access violation / TDR). The args are queued here and CommitEvents calls Lua on the main thread.
+	struct SLuaObjectHit
+	{
+		shared_str section;
+		u16 obj_id;
+		Fvector point;
+		Fvector dir;
+		shared_str material;
+		float speed;
+		u16 weapon_id;
+	};
+	xr_vector<SLuaObjectHit> m_LuaHits;
+	std::mutex m_LuaHitsLock;
+	void DispatchLuaObjectHits();
 	BulletVec m_BulletsRendered; // copy for rendering
 	xr_vector<_event> m_Events;
 
