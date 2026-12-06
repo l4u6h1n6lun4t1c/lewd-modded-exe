@@ -374,9 +374,19 @@ extern void random_dir(Fvector& tgt_dir, const Fvector& src_dir, float dispersio
 bool CBulletManager::ObjectHit(SBullet_Hit* hit_res, SBullet* bullet, const Fvector& end_point,
                                collide::rq_result& R, u16 target_material, Fvector& hit_normal)
 {
-	::luabind::functor<void> funct;
-	if (ai().script_engine().functor("_g.CBulletManager__ObjectHit", funct))
-		funct(bullet->section, smart_cast<CGameObject*>(R.O) ? smart_cast<CGameObject*>(R.O)->lua_game_object() : nullptr, end_point, bullet->dir, *GMLib.GetMaterialByIdx(target_material)->m_Name, bullet->speed, bullet->weapon_id);
+	// LEWD t81: no Lua here (worker thread with mtBullets) - queue the bullet_on_hit args, CommitEvents dispatches them
+	{
+		SLuaObjectHit h;
+		h.section = bullet->section;
+		h.obj_id = smart_cast<CGameObject*>(R.O) ? R.O->ID() : u16(-1);
+		h.point = end_point;
+		h.dir = bullet->dir;
+		h.material = GMLib.GetMaterialByIdx(target_material)->m_Name;
+		h.speed = bullet->speed;
+		h.weapon_id = bullet->weapon_id;
+		std::lock_guard<std::mutex> lk(m_LuaHitsLock);
+		m_LuaHits.push_back(h);
+	}
 
 	//----------- normal - start
 	if (R.O)
