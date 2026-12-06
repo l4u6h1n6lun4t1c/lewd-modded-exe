@@ -108,6 +108,10 @@ protected:
     }
 };
 extern void printLuaStack();
+// LEWD t81: false while UnhandledFilter handles a fault outside the exe (driver dll etc.): the Lua stack walk then runs
+// on a state the faulting code never touched and crashed a second time (AW t80g: lj_debug_getinfo after an NVIDIA
+// driver AV), hiding the real fault in WER / the log.
+static bool g_lewd_lua_stack_ok = true;
 void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
 {
 	if (!shared_str_initialized)
@@ -117,7 +121,10 @@ void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
 	    Msg("%s", header);
 
     if (printStack) {
-        printLuaStack();
+        if (g_lewd_lua_stack_ok)
+            printLuaStack();
+        else
+            Msg("! LEWD: fault outside the exe - Lua stack skipped");
         Msg("\n");
         auto s = xr_StackWalker();
         s.ShowCallstack();
@@ -807,6 +814,25 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 	CONTEXT save = *pExceptionInfo->ContextRecord;
 	//    BuildStackTrace(pExceptionInfo);
 	*pExceptionInfo->ContextRecord = save;
+
+	// LEWD t81: name the module that faulted; skip the Lua stack walk when it is not the exe (lua is linked in)
+	{
+		PVOID addr = pExceptionInfo && pExceptionInfo->ExceptionRecord ? pExceptionInfo->ExceptionRecord->ExceptionAddress : nullptr;
+		PVOID mod_base = nullptr;
+		if (addr)
+			RtlPcToFileHeader(addr, &mod_base);
+		if (addr && mod_base != (PVOID)GetModuleHandle(NULL))
+		{
+			g_lewd_lua_stack_ok = false;
+			char mod_name[MAX_PATH] = "?";
+			if (mod_base)
+				GetModuleFileNameA((HMODULE)mod_base, mod_name, sizeof(mod_name));
+			if (shared_str_initialized)
+				Msg("! LEWD: unhandled exception 0x%08X in %s +0x%llX (outside the exe)",
+				    (u32)pExceptionInfo->ExceptionRecord->ExceptionCode, mod_name,
+				    (unsigned long long)((char*)addr - (char*)mod_base));
+		}
+	}
 
     if (Debug.get_crashhandler())
         Debug.get_crashhandler()();
