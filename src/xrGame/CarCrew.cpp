@@ -14,6 +14,9 @@
 // until the force it needs passes break_force (N).
 // Hidden crew that die are put at their exit point and shown, so the body and loot can be reached.
 // Car destroyed (CarExplode): every crew member is killed, credited to the car's killer / last hitter.
+// crew_set_exit (2026-12-06, MT-LB #4: a seated pose put out by script stays seated for ~6 frames): a death while
+// attached puts the body at the exit point, visible, in a death pose (switched without blending, bones recomputed)
+// BEFORE the ragdoll is built, then gives it a small outward push: the ragdoll is never born in the seated pose.
 
 #include "stdafx.h"
 #include "Car.h"
@@ -223,7 +226,9 @@ void CCar::crew_place(SCrewSeat& s, CAI_Stalker* npc)
 		crew_capsule_nocollide(s, npc, true);
 }
 
-void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc)
+// instant: no blend from the previous cycle (crew_set_anims on a seated NPC; MT-LB #4 measured the old pose 330 ms
+// after a switch with the default mix-in)
+void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant)
 {
 	IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
 	if (!A)
@@ -235,9 +240,9 @@ void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc)
 	if (s.anim_body.size())
 	{
 		MotionID mid = A->ID_Cycle_Safe(s.anim_body);
-		if (mid.valid() && mid.idx != npc->animation().torso().animation().idx)
+		if (mid.valid() && !(mid == npc->animation().torso().animation()) /* slot + idx: an idx-only test skipped a same-idx motion of another omf */)
 		{
-			A->PlayCycle(mid);
+			A->PlayCycle(mid, instant ? FALSE : TRUE);
 			npc->animation().torso().animation(mid);
 			npc->CStepManager::on_animation_start(MotionID(), nullptr);
 		}
@@ -245,9 +250,9 @@ void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc)
 	if (s.anim_legs.size())
 	{
 		MotionID mid = A->ID_Cycle_Safe(s.anim_legs);
-		if (mid.valid() && mid.idx != npc->animation().legs().animation().idx)
+		if (mid.valid() && !(mid == npc->animation().legs().animation()) /* slot + idx: an idx-only test skipped a same-idx motion of another omf */)
 		{
-			A->PlayCycle(mid);
+			A->PlayCycle(mid, (instant && !s.anim_body.size()) ? FALSE : TRUE); // a no-mix legs cycle would stop the body one
 			npc->animation().legs().animation(mid);
 			npc->CStepManager::on_animation_start(MotionID(), nullptr);
 		}
@@ -303,13 +308,18 @@ void CCar::crew_belts_update()
 		if (!drop && body && body->isActive() && !b.vel_applied)
 		{
 			// the ragdoll may be made a frame after Die(): give it the car's velocity at the seat once it exists
-			SCrewSeat tmp0;
-			tmp0.bone = b.bone;
-			tmp0.off_pos = b.off_pos;
-			tmp0.off_hpb.set(0.f, 0.f, 0.f);
-			Fmatrix W0;
-			crew_seat_world(tmp0, W0);
-			body->set_LinearVel(crew_point_vel(W0.c));
+			if (b.out_vel_set)
+				body->set_LinearVel(b.out_vel);
+			else
+			{
+				SCrewSeat tmp0;
+				tmp0.bone = b.bone;
+				tmp0.off_pos = b.off_pos;
+				tmp0.off_hpb.set(0.f, 0.f, 0.f);
+				Fmatrix W0;
+				crew_seat_world(tmp0, W0);
+				body->set_LinearVel(crew_point_vel(W0.c));
+			}
 			b.vel_applied = true;
 			if (b.break_force <= 0.f)
 				drop = true; // velocity only, no belt: nothing to log
@@ -456,6 +466,9 @@ bool CCar::crew_attach(CScriptGameObject* npc_obj, LPCSTR seat_bone, LPCSTR anim
 	s.belt_force = 0.f;
 	s.capsule_cl_bits = 0;
 	s.capsule_cl_saved = false;
+	s.exit_death = false;
+	s.exit_anim = "";
+	s.exit_speed = 0.f;
 
 	if (!npc->attach_Crew(this))
 		return false;
@@ -532,7 +545,15 @@ bool CCar::crew_set_anims(CScriptGameObject* npc_obj, LPCSTR anim_body, LPCSTR a
 	s->anim_body = anim_body ? anim_body : "";
 	s->anim_legs = anim_legs ? anim_legs : "";
 	if (npc->g_Alive())
-		crew_animate(*s, npc);
+	{
+		crew_animate(*s, npc, true);
+		IKinematics* K = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;
+		if (K)
+		{
+			K->CalculateBones_Invalidate();
+			K->CalculateBones(TRUE);
+		}
+	}
 	return true;
 }
 
@@ -543,6 +564,20 @@ bool CCar::crew_seatbelt(CScriptGameObject* npc_obj, float break_force)
 	if (!s)
 		return false;
 	s->belt_force = break_force > 0.f ? break_force : 0.f;
+	return true;
+}
+
+bool CCar::crew_set_exit(CScriptGameObject* npc_obj, const Fvector& exit_pos, LPCSTR death_anim, float out_speed)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->exit_set = true;
+	s->exit_pos = exit_pos;
+	s->exit_death = true;
+	s->exit_anim = death_anim ? death_anim : "";
+	s->exit_speed = out_speed > 0.f ? out_speed : 0.f;
 	return true;
 }
 
@@ -558,9 +593,10 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	if (!s)
 		return;
 	// (take 10 freeze removed: a deactivated character is destroyed normally when the ragdoll is made)
-	if (s->hidden)
+	if (s->hidden || s->exit_death)
 	{
-		// hidden crew: the body comes out at the exit point (a ragdoll inside the hull would fight it)
+		// hidden crew / crew_set_exit: the body comes out at the exit point (a ragdoll inside the hull would fight it).
+		// Shown BEFORE the ragdoll is built (BMP-3 #5: a ragdoll made from hidden bones)
 		Fvector p = s->exit_set ? s->exit_pos : crew_default_exit(*s);
 		crew_apply_hidden(*s, npc, false);
 		Fmatrix M;
@@ -570,6 +606,33 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 		CCharacterPhysicsSupport* cps = npc->character_physics_support();
 		if (cps && cps->movement())
 			cps->movement()->SetPosition(p);
+		if (s->exit_death)
+		{
+			// the ragdoll is built in this Die() from the current bones (in_Die -> ActivateShell, no pending hit for a
+			// script kill): pose it now, without blending, and recompute the bones at the new XFORM
+			IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
+			IKinematics* K = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;
+			bool posed = false;
+			if (A && s->exit_anim.size())
+			{
+				MotionID mid = A->ID_Cycle_Safe(s->exit_anim);
+				if (mid.valid())
+				{
+					A->PlayCycle(mid, FALSE);
+					npc->animation().torso().animation(mid);
+					posed = true;
+				}
+				else
+					Msg("! [LEWD crew] exit death %d: no cycle '%s', seated pose kept", npc->ID(), s->exit_anim.c_str());
+			}
+			if (K)
+			{
+				K->CalculateBones_Invalidate();
+				K->CalculateBones(TRUE);
+			}
+			Msg("[LEWD crew] exit death %d: body at (%.2f %.2f %.2f), pose %s, push %.1f m/s", npc->ID(), p.x, p.y, p.z,
+			    posed ? s->exit_anim.c_str() : "seated", s->exit_speed);
+		}
 	}
 	else
 	{
@@ -602,6 +665,38 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 			bl.seat = true;
 			crew_blasts()[s.npc_id] = bl;
 		}
+		if (s.exit_death)
+		{
+			// crew_set_exit: ragdoll at the exit point, pushed outward from the seat (horizontal) + a little up
+			Fmatrix SW;
+			crew_seat_world(s, SW);
+			Fvector out;
+			out.sub(npc->Position(), SW.c);
+			out.y = 0.f;
+			if (out.square_magnitude() < EPS)
+				out.set(XFORM().i.x, 0.f, XFORM().i.z);
+			if (out.square_magnitude() < EPS)
+				out.set(1.f, 0.f, 0.f);
+			out.normalize();
+			SCrewBelt b;
+			b.npc_id = s.npc_id;
+			b.bone = s.bone;
+			b.off_pos = s.off_pos;
+			b.break_force = 0.f;
+			b.until = Device.dwTimeGlobal + 2000;
+			b.vel_applied = false;
+			b.over_since = 0;
+			b.anchor_set = false;
+			b.anchor.set(0.f, 0.f, 0.f);
+			b.grouped = false;
+			b.grouped_at = 0;
+			b.out_vel_set = true;
+			b.out_vel.mul(out, s.exit_speed);
+			b.out_vel.y = 0.3f * s.exit_speed;
+			m_crew_belts.push_back(b);
+			crew_processing_check();
+			return;
+		}
 		// dead in the seat: body stays, ragdoll moves on with the car
 		if (!s.hidden)
 		{
@@ -618,6 +713,8 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 			b.anchor.set(0.f, 0.f, 0.f);
 			b.grouped = false;
 			b.grouped_at = 0;
+			b.out_vel_set = false;
+			b.out_vel.set(0.f, 0.f, 0.f);
 			// take 7: the seat foot point is ~1 m below a standing gunner's pelvis -> released at once. Anchor = the
 			// pelvis at death (seat pose, before the ragdoll moves), in seat-bone space so it rides with the car.
 			IKinematics* NK = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;
