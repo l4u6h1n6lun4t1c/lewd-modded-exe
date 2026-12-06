@@ -608,12 +608,34 @@ public:
 //-AVO
 #endif
 
+// LEWD t81: after a GPU TDR (DXGI_ERROR_DEVICE_REMOVED) the crash handler's cvar dump calls Status() of the two
+// sampler commands below, whose apply() re-creates sampler states on the dead device and crashes a second time inside
+// the crash handler (AW t80d: dx10SamplerStateCache::SetMaxAnisotropy under CCC_DumpCVars). Skip and log the reason.
+static bool lewd_device_lost()
+{
+#if defined(USE_DX10) || defined(USE_DX11)
+	if (!HW.pDevice) return false;
+	const HRESULT hr = HW.pDevice->GetDeviceRemovedReason();
+	if (hr == S_OK) return false;
+	static bool logged = false;
+	if (!logged)
+	{
+		logged = true;
+		Msg("! LEWD: graphics device removed, GetDeviceRemovedReason 0x%08X - sampler re-apply skipped", (u32)hr);
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
 class CCC_tf_Aniso : public CCC_Integer
 {
 public:
 	void apply()
 	{
 		if (0 == HW.pDevice) return;
+		if (lewd_device_lost()) return; // LEWD t81
 		int val = *value;
 		clamp(val, 1, 16);
 #if defined(USE_DX10) || defined(USE_DX11)
@@ -647,6 +669,7 @@ public:
 	void apply()
 	{
 		if (0 == HW.pDevice) return;
+		if (lewd_device_lost()) return; // LEWD t81
 
 #if defined(USE_DX10) || defined(USE_DX11)
 		//	TODO: DX10: Implement mip bias control
