@@ -615,12 +615,34 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 			bool posed = false;
 			if (A && s->exit_anim.size())
 			{
+				// any motion of the visual (death clips such as ragdoll_inertion_front_0 are not all cycles: the engine's
+				// death_anims resolves them with LL_MotionID too), played without blending and jumped to its LAST frame,
+				// so the ragdoll is built lying (BMP-3 #12: norm_dead_stop_0 is a standing pose)
 				MotionID mid = A->ID_Cycle_Safe(s->exit_anim);
+				if (!mid.valid())
+					mid = A->LL_MotionID(s->exit_anim.c_str());
 				if (mid.valid())
 				{
 					A->PlayCycle(mid, FALSE);
+					struct to_end : public IterateBlendsCallback
+					{
+						MotionID m;
+						u32 n = 0;
+						void operator()(CBlend& B) override
+						{
+							if (!(B.motionID == m))
+								return;
+							B.timeCurrent = B.timeTotal > 0.05f ? B.timeTotal - 0.034f : 0.f; // one frame before the end
+							B.blendAmount = B.blendPower;
+							++n;
+						}
+					} cb;
+					cb.m = mid;
+					A->LL_IterateBlends(cb);
 					npc->animation().torso().animation(mid);
-					posed = true;
+					posed = cb.n > 0;
+					if (!posed)
+						Msg("! [LEWD crew] exit death %d: '%s' found but no blend to move to its end", npc->ID(), s->exit_anim.c_str());
 				}
 				else
 					Msg("! [LEWD crew] exit death %d: no cycle '%s', seated pose kept", npc->ID(), s->exit_anim.c_str());
@@ -630,8 +652,18 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 				K->CalculateBones_Invalidate();
 				K->CalculateBones(TRUE);
 			}
-			Msg("[LEWD crew] exit death %d: body at (%.2f %.2f %.2f), pose %s, push %.1f m/s", npc->ID(), p.x, p.y, p.z,
-			    posed ? s->exit_anim.c_str() : "seated", s->exit_speed);
+			float pel_h = -1.f, pel_d = -1.f;
+			const u16 pb = K ? K->LL_BoneID("bip01_pelvis") : BI_NONE;
+			if (pb != BI_NONE)
+			{
+				Fvector pw;
+				npc->XFORM().transform_tiny(pw, K->LL_GetTransform(pb).c);
+				pel_h = pw.y - p.y;
+				pel_d = Fvector().set(pw.x - p.x, 0.f, pw.z - p.z).magnitude();
+			}
+			Msg("[LEWD crew] exit death %d: body at (%.2f %.2f %.2f), pose %s%s, pelvis %.2f m up / %.2f m out, push %.1f m/s",
+			    npc->ID(), p.x, p.y, p.z, posed ? s->exit_anim.c_str() : "seated", posed ? " (last frame)" : "", pel_h, pel_d,
+			    s->exit_speed);
 		}
 	}
 	else
