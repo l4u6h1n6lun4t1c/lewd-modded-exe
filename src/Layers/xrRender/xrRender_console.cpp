@@ -1771,11 +1771,13 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "r2_wait_sleep", &ps_r2_wait_sleep, 0, 1);
 	CMD4(CCC_Integer, "r2_qsync", &ps_r2_qsync, 0, 1);
 
+	// LEWD t81: outside the MASTER_GOLD block below (release builds define MASTER_GOLD, so t80 2012ebf8 had no console)
+	CMD4(CCC_Float,		"lewd_static_hemi",	&ps_lewd_static_hemi,		0.0f,	1.f	);
+	CMD4(CCC_Float,		"lewd_static_sun",	&ps_lewd_static_sun,		0.0f,	1.f	);
+
 #ifndef MASTER_GOLD
 	CMD4(CCC_Integer,	"r2_dhemi_count",		&ps_r2_dhemi_count,			4,		25		);
 	CMD4(CCC_Float,		"r2_dhemi_sky_scale",	&ps_r2_dhemi_sky_scale,		0.0f,	100.f	);
-	CMD4(CCC_Float,		"lewd_static_hemi",	&ps_lewd_static_hemi,		0.0f,	1.f	);
-	CMD4(CCC_Float,		"lewd_static_sun",	&ps_lewd_static_sun,		0.0f,	1.f	);
 	CMD4(CCC_Float,		"r2_dhemi_light_scale",	&ps_r2_dhemi_light_scale,	0,		100.f	);
 	CMD4(CCC_Float,		"r2_dhemi_light_flow",	&ps_r2_dhemi_light_flow,	0,		1.f	);
 	CMD4(CCC_Float,		"r2_dhemi_smooth",		&ps_r2_lt_smooth,			0.f,	10.f	);
