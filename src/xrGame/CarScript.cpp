@@ -39,6 +39,7 @@ void CCar::script_register(lua_State* L)
 	lewd_engine_feature_add("car_drive_input"); // LEWD B13
 #endif
 	lewd_engine_feature_add("vehicle_crew"); // LEWD vehicle crew
+	lewd_engine_feature_add("vehicle_crew_exit"); // LEWD vehicle crew: crew_set_exit (die at the exit point, death pose)
 	module(L)
 	[
 #ifdef CAR_NEW
@@ -147,6 +148,8 @@ void CCar::script_register(lua_State* L)
 		.def("crew_set_hidden", &CCar::crew_set_hidden)
 		.def("crew_set_anims", &CCar::crew_set_anims)
 		.def("crew_seatbelt", &CCar::crew_seatbelt)
+		.def("crew_set_exit", &CCar::crew_set_exit)
+		.def("crew_set_exit", &CCar::crew_set_exit2)
 		.def("crew_kill_all", &CCar::crew_kill_all_lua)
 		.def("crew_release_belts", &CCar::crew_release_belts)
 		.def(constructor<>())

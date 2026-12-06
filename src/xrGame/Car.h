@@ -922,6 +922,12 @@ public:
 		float belt_force; // > 0: dead body is held at the seat until this force (N) is needed
 		u32 capsule_cl_bits; // the capsule's collide class bits before seating (restored on detach)
 		bool capsule_cl_saved;
+		// crew_set_exit (die in the seat, ragdoll at the exit point): a death while attached puts the body at exit_pos,
+		// visible, optionally switched to death_anim first (the ragdoll is built from that pose, not the seated one),
+		// and gives the ragdoll exit_speed m/s outward on its first frame
+		bool exit_death;
+		shared_str exit_anim;
+		float exit_speed;
 	};
 	struct SCrewBelt
 	{
@@ -936,6 +942,8 @@ public:
 		Fvector anchor;
 		bool grouped; // ragdoll shares the car's collide group (ignores its own car)
 		u32 grouped_at; // Device.dwTimeGlobal when grouped (kept at least crew_ragdoll_group_min ms)
+		bool out_vel_set; // exit death: out_vel on the first ragdoll frame instead of the car's velocity at the seat
+		Fvector out_vel;
 	};
 
 	// Lua
@@ -946,6 +954,8 @@ public:
 	bool crew_set_hidden(CScriptGameObject* npc, bool hidden);
 	bool crew_set_anims(CScriptGameObject* npc, LPCSTR anim_body, LPCSTR anim_legs);
 	bool crew_seatbelt(CScriptGameObject* npc, float break_force);
+	bool crew_set_exit(CScriptGameObject* npc, const Fvector& exit_pos, LPCSTR death_anim, float out_speed);
+	bool crew_set_exit2(CScriptGameObject* npc, const Fvector& exit_pos) { return crew_set_exit(npc, exit_pos, "", 1.5f); }
 	bool crew_has(CScriptGameObject* npc);
 	u32 crew_count() const { return (u32)m_crew.size(); }
 	void crew_kill_all_lua() { crew_kill_all(crew_killer_id(nullptr)); }
@@ -965,7 +975,7 @@ private:
 	u16 m_crew_killer = u16(-1);
 	void crew_update();
 	void crew_place(SCrewSeat& s, CAI_Stalker* npc);
-	void crew_animate(SCrewSeat& s, CAI_Stalker* npc);
+	void crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant = false);
 	void crew_apply_hidden(SCrewSeat& s, CAI_Stalker* npc, bool hide);
 	void crew_seat_world(const SCrewSeat& s, Fmatrix& out);
 	Fvector crew_default_exit(const SCrewSeat& s);
