@@ -213,6 +213,16 @@ void CBlender_Tree::Compile(CBlender_Compile& C)
 
 	bool bUseATOC = (oBlend.value && (RImplementation.o.dx10_msaa_alphatest == CRender::MSAA_ATEST_DX10_0_ATOC));
 
+	// LEWD B10e: a real tree's TRUNK (not blended, not "not a tree") uses the optional "tree_trunk" pixel shaders
+	// (LEWD Burnt Trees add-on: charred bark albedo from the lewd_tree_char ramp the tree VS passes in RDrops.x).
+	// The trunk PS is its own shader, so nothing it does reaches other geometry; without the files -> "base" as before.
+	LPCSTR tps_fb = 0;
+	if (!oBlend.value && !oNotAnTree.value)
+	{
+		tps = "tree_trunk";
+		tps_fb = "base";
+	}
+
 	switch (C.iElement)
 	{
 	case SE_R2_NORMAL_HQ: // deffer
@@ -240,7 +250,7 @@ void CBlender_Tree::Compile(CBlender_Compile& C)
 			C.r_End();
 		}
 
-		uber_deffer(C, true, tvs, tps, oBlend.value, 0, true);
+		uber_deffer(C, true, tvs, tps, oBlend.value, 0, true, false, tps_fb);
 		C.r_Stencil(TRUE, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 		C.r_StencilRef(0x01);
 
@@ -266,7 +276,7 @@ void CBlender_Tree::Compile(CBlender_Compile& C)
 			C.r_End();
 		}
 
-		uber_deffer(C, false, tvs, "base", oBlend.value, 0, true);
+		uber_deffer(C, false, tvs, tps_fb ? tps : "base", oBlend.value, 0, true, false, tps_fb);
 		C.r_Stencil(TRUE, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 		C.r_StencilRef(0x01);
 

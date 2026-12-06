@@ -5,7 +5,7 @@ void fix_texture_name(LPSTR fn);
 #include "dxRenderDeviceRender.h"
 
 void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOOL _aref, LPCSTR _detail_replace,
-                 bool DO_NOT_FINISH, bool DO_NOT_WRITE)
+                 bool DO_NOT_FINISH, bool DO_NOT_WRITE, LPCSTR _pspec_fallback)
 {
 	// Uber-parse
 	string256 fname, fnameA, fnameB;
@@ -92,6 +92,22 @@ void uber_deffer(CBlender_Compile& C, bool hq, LPCSTR _vspec, LPCSTR _pspec, BOO
 	{
 		xr_strcat(vs, "-hq");
 		xr_strcat(ps, "-hq");
+	}
+
+	// LEWD B10e: optional pixel shader family. If "<shader path><ps>.ps" is missing (add-on not installed, or that
+	// variant not shipped), the name is rebuilt from the fallback spec with the same suffix ("_bump_d-hq" ...).
+	if (_pspec_fallback && _pspec_fallback[0])
+	{
+		string_path cname;
+		strconcat(sizeof(cname), cname, ::Render->getShaderPath(), ps, ".ps");
+		FS.update_path(cname, "$game_shaders$", cname);
+		if (!FS.exist(cname))
+		{
+			string256 rest;
+			xr_strcpy(rest, sizeof(rest), ps + xr_strlen("deffer_") + xr_strlen(_pspec));
+			strconcat(sizeof(ps), ps, "deffer_", _pspec_fallback, rest);
+			_pspec = _pspec_fallback;
+		}
 	}
 
 	// Uber-construct
