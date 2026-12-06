@@ -40,6 +40,7 @@ void CCar::script_register(lua_State* L)
 #endif
 	lewd_engine_feature_add("vehicle_crew"); // LEWD vehicle crew
 	lewd_engine_feature_add("vehicle_crew_exit"); // LEWD vehicle crew: crew_set_exit (die at the exit point, death pose)
+	lewd_engine_feature_add("vehicle_crew_exit_end"); // crew_set_exit plays the death clip from its last frame (any motion)
 	module(L)
 	[
 #ifdef CAR_NEW
