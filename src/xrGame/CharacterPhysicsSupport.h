@@ -50,7 +50,9 @@ private:
 		fl_skeleton_in_shell =1 << 1,
 		fl_specific_bonce_demager =1 << 2,
 		fl_block_hit =1 << 3,
-		fl_use_hit_anims =1 << 4
+		fl_use_hit_anims =1 << 4,
+		fl_dead_hold =1 << 5, // LEWD vehicle crew: dead, held in a seat pose by a car, no ragdoll yet
+		fl_dead_hold_release =1 << 6 // ... the ragdoll is made at the next in_UpdateCL
 	};
 
 	struct animation_movement_state
@@ -90,6 +92,9 @@ private:
 	SHit m_sv_hit;
 	u32 m_hit_valide_time;
 	u32 m_physics_shell_animated_time_destroy;
+	u32 m_dead_hold_time; // LEWD vehicle crew: last time the car placed the held body
+	u32 m_dead_hold_updates; // ... and in_UpdateCL calls since then
+	u32 m_dead_hold_grace; // ms without a car before the ragdoll is made anyway
 public:
 	EType Type()
 	{
@@ -158,6 +163,13 @@ public:
 	void end_death_motion_for_new_shell(); // LEWD
 	void RecreateSkeleton();
 	void in_Die(bool hit = true);
+	// LEWD vehicle crew (CarCrew.cpp): a dead stalker without a ragdoll. The car places and poses him every frame
+	// (dead_hold_keep); hits do not move him. dead_hold_release: the normal ragdoll is made from the current pose at the
+	// next in_UpdateCL. No car for a while = released too. Saved as CSE_PHSkeleton::flCrewHold.
+	bool dead_hold_begin();
+	void dead_hold_keep();
+	void dead_hold_release();
+	bool dead_held() const { return !!m_flags.test(fl_dead_hold); }
 	void on_create_anim_mov_ctrl();
 	void on_destroy_anim_mov_ctrl();
 	void PHGetLinearVell(Fvector& velocity);
@@ -186,6 +198,8 @@ public:
 	CCharacterPhysicsSupport(EType atype, CEntityAlive* aentity);
 	virtual ~CCharacterPhysicsSupport();
 private:
+	void dead_hold_update();
+	void dead_hold_server_flag(bool v);
 	void CreateSkeleton(CPhysicsShell* & pShell);
 
 	void ActivateShell(CObject* who);

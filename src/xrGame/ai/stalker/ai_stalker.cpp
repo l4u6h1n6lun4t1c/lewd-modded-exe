@@ -626,6 +626,8 @@ void CAI_Stalker::Die(CObject* who)
 	// LEWD vehicle crew: final seat pose (or exit point for hidden seats) before the ragdoll is made
 	if (CCar *crew_car = smart_cast<CCar *>(m_holder))
 		crew_car->crew_on_npc_before_die(this);
+	if (character_physics_support()->dead_held())
+		m_hammer_is_clutched = false; // the dead action fires until the weapon can drop: never while held
 #endif
 	inherited::Die(who);
 #ifdef HOLDERCUSTOM_NEW
