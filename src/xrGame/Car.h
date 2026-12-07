@@ -929,6 +929,14 @@ public:
 		bool exit_death;
 		shared_str exit_anim;
 		float exit_speed;
+		shared_str dead_anim; // crew_set_dead_pose: shot in the seat = held in this motion, no ragdoll until released
+	};
+	// a dead body held in its seat (crew_set_dead_pose / crew_hold_dead): carried by the seat bone, no ragdoll
+	struct SCrewHold
+	{
+		SCrewSeat seat;
+		void* visual; // the visual the pose was played on (a visual change plays it again)
+		bool releasing; // waiting for the ragdoll, then the car's velocity and collide group go on it
 	};
 	struct SCrewBelt
 	{
@@ -958,6 +966,10 @@ public:
 	bool crew_set_exit(CScriptGameObject* npc, const Fvector& exit_pos, LPCSTR death_anim, float out_speed);
 	bool crew_set_exit2(CScriptGameObject* npc, const Fvector& exit_pos) { return crew_set_exit(npc, exit_pos, "", 1.5f); }
 	bool crew_has(CScriptGameObject* npc);
+	bool crew_set_dead_pose(CScriptGameObject* npc, LPCSTR anim);
+	bool crew_hold_dead(CScriptGameObject* npc, LPCSTR seat_bone, LPCSTR anim, const Fvector& pos, const Fvector& hpb_deg);
+	bool crew_release_dead(CScriptGameObject* npc);
+	bool crew_dead_held(CScriptGameObject* npc);
 	u32 crew_count() const { return (u32)m_crew.size(); }
 	void crew_kill_all_lua() { crew_kill_all(crew_killer_id(nullptr)); }
 	void crew_release_belts() { m_crew_belts.clear(); crew_processing_check(); }
@@ -971,6 +983,7 @@ public:
 private:
 	xr_vector<SCrewSeat> m_crew;
 	xr_vector<SCrewBelt> m_crew_belts;
+	xr_vector<SCrewHold> m_crew_holds;
 	bool m_crew_processing = false;
 	u16 m_crew_last_hitter = u16(-1);
 	u16 m_crew_killer = u16(-1);
@@ -982,6 +995,9 @@ private:
 	Fvector crew_default_exit(const SCrewSeat& s);
 	Fvector crew_point_vel(const Fvector& world_point);
 	void crew_belts_update();
+	void crew_holds_update();
+	SCrewHold* crew_hold_find(u16 npc_id);
+	bool crew_dead_pose(CAI_Stalker* npc, const shared_str& anim, bool instant);
 	void crew_release_all();
 	void crew_kill_all(u16 who_id);
 	u16 crew_killer_id(CObject* who);

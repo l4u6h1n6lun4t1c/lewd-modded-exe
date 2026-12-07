@@ -167,6 +167,11 @@ void CPHSkeleton::Update(u32 dt)
 	}
 }
 
+void CPHSkeleton::SetCrewHoldFlag(bool v)
+{
+	m_flags.set(CSE_PHSkeleton::flCrewHold, v ? TRUE : FALSE);
+}
+
 void CPHSkeleton::SaveNetState(NET_Packet& P)
 {
 	CPhysicsShellHolder* obj = PPhysicsShellHolder();

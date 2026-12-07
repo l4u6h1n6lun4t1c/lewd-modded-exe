@@ -18,6 +18,10 @@
 // attached puts the body at the exit point, visible, in a death pose (switched without blending, bones recomputed)
 // BEFORE the ragdoll is built, then gives it a small outward push: the ragdoll is never born in the seated pose.
 
+// crew_set_dead_pose (2026-12-07, M163 #1-#3: belt and script forces could not keep a shot gunner's ragdoll on the gun):
+// a death in that seat makes NO ragdoll. The car carries the body on the seat bone (turns with the turret) in the given
+// motion, hits do not move it, the state is saved. crew_release_dead / the car's blast make the normal ragdoll from it.
+
 #include "stdafx.h"
 #include "Car.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -77,7 +81,7 @@ CCar::SCrewSeat* CCar::crew_find(u16 npc_id)
 
 void CCar::crew_processing_check()
 {
-	const bool need = !m_crew.empty() || !m_crew_belts.empty();
+	const bool need = !m_crew.empty() || !m_crew_belts.empty() || !m_crew_holds.empty();
 	if (need && !m_crew_processing)
 	{
 		processing_activate();
@@ -262,7 +266,7 @@ void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant)
 
 void CCar::crew_update()
 {
-	if (m_crew.empty() && m_crew_belts.empty())
+	if (m_crew.empty() && m_crew_belts.empty() && m_crew_holds.empty())
 		return;
 
 	for (u32 i = 0; i < m_crew.size();)
@@ -284,8 +288,92 @@ void CCar::crew_update()
 		++i;
 	}
 
+	crew_holds_update(); // before the belts: a released body gets its belt entry here
 	crew_belts_update();
 	crew_processing_check();
+}
+
+CCar::SCrewHold* CCar::crew_hold_find(u16 npc_id)
+{
+	for (SCrewHold& h : m_crew_holds)
+		if (h.seat.npc_id == npc_id)
+			return &h;
+	return nullptr;
+}
+
+// play the dead pose; nothing else animates a dead stalker, so once per visual is enough
+bool CCar::crew_dead_pose(CAI_Stalker* npc, const shared_str& anim, bool instant)
+{
+	IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
+	IKinematics* K = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;
+	if (!A || !K || !anim.size())
+		return false;
+	MotionID mid = A->ID_Cycle_Safe(anim);
+	if (!mid.valid())
+		return false;
+	if (npc->animation_movement_controlled())
+		npc->destroy_anim_mov_ctrl();
+	// aiming / look-at callbacks would turn the spine and head of the dead body (the ragdoll resets them all too)
+	for (u16 i = 0; i < K->LL_BoneCount(); ++i)
+		K->LL_GetBoneInstance(i).reset_callback();
+	A->PlayCycle(mid, instant ? FALSE : TRUE); // a death blends from the living seat pose = he slumps over
+	if (instant)
+	{
+		K->CalculateBones_Invalidate();
+		K->CalculateBones(TRUE);
+	}
+	return true;
+}
+
+void CCar::crew_holds_update()
+{
+	for (u32 i = 0; i < m_crew_holds.size();)
+	{
+		SCrewHold& h = m_crew_holds[i];
+		CAI_Stalker* npc = crew_stalker_by_id(h.seat.npc_id);
+		CCharacterPhysicsSupport* cps = npc ? npc->character_physics_support() : nullptr;
+		if (!cps || npc->g_Alive())
+		{
+			m_crew_holds.erase(m_crew_holds.begin() + i);
+			continue;
+		}
+		if (!cps->dead_held())
+		{
+			// the ragdoll exists: the car's velocity at the seat, and it ignores its own car for a moment (1 N belt =
+			// the same short group window as a living gunner thrown at the blast)
+			SCrewBelt b;
+			b.npc_id = h.seat.npc_id;
+			b.bone = h.seat.bone;
+			b.off_pos = h.seat.off_pos;
+			b.break_force = b_exploded ? 0.f : 1.f;
+			b.until = Device.dwTimeGlobal + 2000;
+			b.vel_applied = false;
+			b.over_since = 0;
+			b.anchor_set = false;
+			b.anchor.set(0.f, 0.f, 0.f);
+			b.grouped = false;
+			b.grouped_at = 0;
+			b.out_vel_set = false;
+			b.out_vel.set(0.f, 0.f, 0.f);
+			m_crew_belts.push_back(b);
+			m_crew_holds.erase(m_crew_holds.begin() + i);
+			continue;
+		}
+		if (npc->Visual() != h.visual)
+		{
+			h.visual = npc->Visual();
+			if (!crew_dead_pose(npc, h.seat.dead_anim, true))
+			{
+				Msg("! [LEWD crew] held body %d: no cycle '%s' on the new visual, released", h.seat.npc_id, h.seat.dead_anim.c_str());
+				h.releasing = true;
+			}
+		}
+		crew_place(h.seat, npc);
+		cps->dead_hold_keep();
+		if (h.releasing)
+			cps->dead_hold_release();
+		++i;
+	}
 }
 
 void CCar::crew_belts_update()
@@ -469,6 +557,7 @@ bool CCar::crew_attach(CScriptGameObject* npc_obj, LPCSTR seat_bone, LPCSTR anim
 	s.exit_death = false;
 	s.exit_anim = "";
 	s.exit_speed = 0.f;
+	s.dead_anim = "";
 
 	if (!npc->attach_Crew(this))
 		return false;
@@ -581,6 +670,90 @@ bool CCar::crew_set_exit(CScriptGameObject* npc_obj, const Fvector& exit_pos, LP
 	return true;
 }
 
+// a death in this seat holds the body in 'anim' instead of making a ragdoll ("" = off)
+bool CCar::crew_set_dead_pose(CScriptGameObject* npc_obj, LPCSTR anim)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s)
+		return false;
+	s->dead_anim = anim ? anim : "";
+	return true;
+}
+
+// after a load / offline -> online: take a body that was saved while held (no ragdoll yet) back into its seat
+bool CCar::crew_hold_dead(CScriptGameObject* npc_obj, LPCSTR seat_bone, LPCSTR anim, const Fvector& pos, const Fvector& hpb_deg)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	CCharacterPhysicsSupport* cps = npc ? npc->character_physics_support() : nullptr;
+	if (!cps || npc->g_Alive() || !cps->dead_held())
+		return false;
+	if (crew_hold_find(npc->ID()))
+		return true;
+	if (CPHDestroyable::Destroyed() || b_exploded || !g_Alive())
+		return false;
+	IKinematics* K = smart_cast<IKinematics*>(Visual());
+	const u16 bone = K && seat_bone && *seat_bone ? K->LL_BoneID(seat_bone) : BI_NONE;
+	if (bone == BI_NONE)
+	{
+		Msg("! [LEWD crew] %s: no seat bone '%s'", cName().c_str(), seat_bone ? seat_bone : "");
+		return false;
+	}
+	SCrewHold h;
+	SCrewSeat& s = h.seat;
+	s.npc_id = npc->ID();
+	s.bone = bone;
+	s.bone_name = seat_bone;
+	s.off_pos = pos;
+	s.off_hpb.set(deg2rad(hpb_deg.x), deg2rad(hpb_deg.y), deg2rad(hpb_deg.z));
+	s.anim_body = "";
+	s.anim_legs = "";
+	s.hidden = false;
+	s.hidden_applied = false;
+	s.was_visible_for_ai = true;
+	s.exit_set = false;
+	s.exit_pos.set(0.f, 0.f, 0.f);
+	s.dying = false;
+	s.belt_force = 0.f;
+	s.capsule_cl_bits = 0;
+	s.capsule_cl_saved = false;
+	s.exit_death = false;
+	s.exit_anim = "";
+	s.exit_speed = 0.f;
+	s.dead_anim = anim ? anim : "";
+	h.visual = npc->Visual();
+	h.releasing = false;
+	crew_place(s, npc);
+	if (!crew_dead_pose(npc, s.dead_anim, true))
+	{
+		Msg("! [LEWD crew] held body %d: no cycle '%s'", npc->ID(), s.dead_anim.c_str());
+		return false; // the grace time makes the ragdoll
+	}
+	cps->dead_hold_keep();
+	m_crew_holds.push_back(h);
+	crew_processing_check();
+	Msg("[LEWD crew] dead body %d back in seat '%s', pose '%s'", npc->ID(), seat_bone, s.dead_anim.c_str());
+	return true;
+}
+
+// the ragdoll is made at the body's next update, from the held pose
+bool CCar::crew_release_dead(CScriptGameObject* npc_obj)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewHold* h = npc ? crew_hold_find(npc->ID()) : nullptr;
+	if (!h)
+		return false;
+	h->releasing = true;
+	npc->character_physics_support()->dead_hold_release();
+	return true;
+}
+
+bool CCar::crew_dead_held(CScriptGameObject* npc_obj)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	return npc && crew_hold_find(npc->ID());
+}
+
 bool CCar::crew_has(CScriptGameObject* npc_obj)
 {
 	CAI_Stalker* npc = crew_stalker(npc_obj);
@@ -670,6 +843,15 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	{
 		// final seat transform for the ragdoll
 		crew_place(*s, npc);
+		// crew_set_dead_pose: no ragdoll in this Die() (in_Die returns while held). Not for the car's own blast
+		CCharacterPhysicsSupport* cps = npc->character_physics_support();
+		if (s->dead_anim.size() && !s->dying && !b_exploded && cps && !cps->physics_shell())
+		{
+			if (crew_dead_pose(npc, s->dead_anim, false))
+				cps->dead_hold_begin();
+			else
+				Msg("! [LEWD crew] dead pose %d: no cycle '%s', ragdoll as usual", npc->ID(), s->dead_anim.c_str());
+		}
 	}
 }
 
@@ -680,6 +862,18 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 		return;
 	SCrewSeat s = *sp;
 	m_crew.erase(m_crew.begin() + (sp - &m_crew.front()));
+	if (!npc->g_Alive() && npc->character_physics_support() && npc->character_physics_support()->dead_held())
+	{
+		// shot in a seat with a dead pose: the capsule stays parked and the car goes on carrying him
+		SCrewHold h;
+		h.seat = s;
+		h.visual = npc->Visual();
+		h.releasing = false;
+		m_crew_holds.push_back(h);
+		crew_processing_check();
+		Msg("[LEWD crew] dead body %d held in seat '%s', pose '%s'", s.npc_id, s.bone_name.c_str(), s.dead_anim.c_str());
+		return;
+	}
 	crew_capsule_nocollide(s, npc, false); // exit or death: the capsule collides normally again
 
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
@@ -892,11 +1086,29 @@ void CCar::crew_kill_all(u16 who_id)
 		crew_blasts()[s.npc_id] = bl;
 		npc->KillEntity(who_id);
 	}
+	// bodies shot earlier and held: ragdoll now, thrown by the blast with the same cap. One the script released first
+	// keeps its own throw
+	for (SCrewHold& h : m_crew_holds)
+	{
+		CAI_Stalker* npc = h.releasing ? nullptr : crew_stalker_by_id(h.seat.npc_id);
+		if (!npc || npc->g_Alive())
+			continue;
+		h.releasing = true;
+		SCrewBlast bl;
+		bl.until = Device.dwTimeGlobal + crew_blast_window;
+		bl.center = center;
+		bl.logged = false;
+		bl.seat = false;
+		crew_blasts()[h.seat.npc_id] = bl;
+		npc->character_physics_support()->dead_hold_release();
+	}
 }
 
 void CCar::crew_release_all()
 {
 	m_crew_belts.clear();
+	// not released here: the car may only go offline, the body follows. If it stays, its own grace time makes the ragdoll
+	m_crew_holds.clear();
 	while (!m_crew.empty())
 	{
 		const u16 id = m_crew.back().npc_id;

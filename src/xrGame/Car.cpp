@@ -2339,6 +2339,8 @@ void CCar::net_Relcase(CObject* O)
 		if (m_crew[i].npc_id == O->ID()) m_crew.erase(m_crew.begin() + i); else ++i;
 	for (u32 i = 0; i < m_crew_belts.size();)
 		if (m_crew_belts[i].npc_id == O->ID()) m_crew_belts.erase(m_crew_belts.begin() + i); else ++i;
+	for (u32 i = 0; i < m_crew_holds.size();)
+		if (m_crew_holds[i].seat.npc_id == O->ID()) m_crew_holds.erase(m_crew_holds.begin() + i); else ++i;
 }
 
 void CCar::ASCUpdate()
