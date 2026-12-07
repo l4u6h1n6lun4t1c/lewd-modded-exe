@@ -41,6 +41,7 @@ void CCar::script_register(lua_State* L)
 	lewd_engine_feature_add("vehicle_crew"); // LEWD vehicle crew
 	lewd_engine_feature_add("vehicle_crew_exit"); // LEWD vehicle crew: crew_set_exit (die at the exit point, death pose)
 	lewd_engine_feature_add("vehicle_crew_exit_end"); // crew_set_exit plays the death clip from its last frame (any motion)
+	lewd_engine_feature_add("vehicle_crew_dead_pose"); // crew_set_dead_pose / crew_hold_dead / crew_release_dead / crew_dead_held
 	module(L)
 	[
 #ifdef CAR_NEW
@@ -151,6 +152,10 @@ void CCar::script_register(lua_State* L)
 		.def("crew_seatbelt", &CCar::crew_seatbelt)
 		.def("crew_set_exit", &CCar::crew_set_exit)
 		.def("crew_set_exit", &CCar::crew_set_exit2)
+		.def("crew_set_dead_pose", &CCar::crew_set_dead_pose)
+		.def("crew_hold_dead", &CCar::crew_hold_dead)
+		.def("crew_release_dead", &CCar::crew_release_dead)
+		.def("crew_dead_held", &CCar::crew_dead_held)
 		.def("crew_kill_all", &CCar::crew_kill_all_lua)
 		.def("crew_release_belts", &CCar::crew_release_belts)
 		.def(constructor<>())

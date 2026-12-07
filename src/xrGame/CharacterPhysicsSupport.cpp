@@ -37,6 +37,10 @@
 #include "activatingcharcollisiondelay.h"
 #include "stalker_movement_manager_smart_cover.h"
 #include "script_attachment_manager.h"
+#include "ai_space.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
+#include "xrServer_Objects_ALife.h"
 
 #include "../build_config_defines.h"
 
@@ -105,7 +109,10 @@ CCharacterPhysicsSupport::CCharacterPhysicsSupport(EType atype, CEntityAlive* ae
 	  m_weapon_attach_bone(0),
 	  m_active_item_obj(0),
 	  m_hit_valide_time(u32(-1)),
-	  m_collision_activating_delay(NULL)
+	  m_collision_activating_delay(NULL),
+	  m_dead_hold_time(0),
+	  m_dead_hold_updates(0),
+	  m_dead_hold_grace(0)
 {
 	m_flags.assign(0);
 	m_flags.set(fl_death_anim_on,FALSE);
@@ -263,6 +270,76 @@ void CCharacterPhysicsSupport::CreateCharacter()
 	m_PhysicMovementControl->SetPosition(m_EntityAlife.Position());
 }
 
+// LEWD vehicle crew: dead body held in a car seat (see the header)
+static const u32 dead_hold_grace_car = 1500; // ms
+static const u32 dead_hold_grace_load = 5000; // ms after a spawn, until the crew script has run
+static const u32 dead_hold_min_updates = 60; // a long frame (loading, hitch) alone never releases him
+
+bool CCharacterPhysicsSupport::dead_hold_begin()
+{
+	if (m_eType != etStalker || m_pPhysicsShell || m_eState == esRemoved)
+		return false;
+	destroy(m_interactive_motion);
+	xr_delete(m_interactive_animation);
+	destroy_animation_collision();
+	DestroyIKController();
+	m_flags.set(fl_dead_hold, TRUE);
+	m_flags.set(fl_dead_hold_release, FALSE);
+	dead_hold_keep();
+	dead_hold_server_flag(true);
+	return true;
+}
+
+void CCharacterPhysicsSupport::dead_hold_keep()
+{
+	m_dead_hold_time = Device.dwTimeGlobal;
+	m_dead_hold_updates = 0;
+	m_dead_hold_grace = dead_hold_grace_car;
+}
+
+void CCharacterPhysicsSupport::dead_hold_release()
+{
+	if (m_flags.test(fl_dead_hold))
+		m_flags.set(fl_dead_hold_release, TRUE);
+}
+
+// the server object's bit decides the next spawn (offline -> online without a save in between)
+void CCharacterPhysicsSupport::dead_hold_server_flag(bool v)
+{
+	if (!ai().get_alife())
+		return;
+	CSE_Abstract* se = ai().alife().objects().object(m_EntityAlife.ID(), true);
+	CSE_PHSkeleton* sk = se ? smart_cast<CSE_PHSkeleton*>(se) : nullptr;
+	if (sk)
+		sk->_flags.set(CSE_PHSkeleton::flCrewHold, v ? TRUE : FALSE);
+}
+
+void CCharacterPhysicsSupport::dead_hold_update()
+{
+	if (m_EntityAlife.g_Alive())
+	{
+		// revived by a script
+		m_flags.set(fl_dead_hold, FALSE);
+		m_flags.set(fl_dead_hold_release, FALSE);
+		dead_hold_server_flag(false);
+		return;
+	}
+	++m_dead_hold_updates;
+	const bool lost = m_dead_hold_updates > dead_hold_min_updates &&
+		Device.dwTimeGlobal > m_dead_hold_time + m_dead_hold_grace;
+	if (!m_flags.test(fl_dead_hold_release) && !lost)
+		return;
+	if (physics_world()->Processing())
+		return; // next frame
+	Msg("[LEWD crew] held body %d: ragdoll made (%s)", m_EntityAlife.ID(),
+	    m_flags.test(fl_dead_hold_release) ? "released" : "no car holds it");
+	m_flags.set(fl_dead_hold, FALSE);
+	m_flags.set(fl_dead_hold_release, FALSE);
+	dead_hold_server_flag(false);
+	ActivateShell(NULL);
+	m_PhysicMovementControl->DestroyCharacter();
+}
+
 bool HACK_TERRIBLE_DONOT_COLLIDE_ON_SPAWN(CEntityAlive& ea)
 {
 	if (pSettings->line_exist(ea.cNameSect().c_str(), "hack_terrible_donot_collide_on_spawn") &&
@@ -301,7 +378,17 @@ void CCharacterPhysicsSupport::SpawnInitPhysics(CSE_Abstract* e)
 	}
 	else
 	{
-		ActivateShell(NULL);
+		// LEWD vehicle crew: saved while held in a car seat. No ragdoll yet, the crew script puts him back into the seat
+		// (CCar::crew_hold_dead); without that the ragdoll is made after the grace time
+		CSE_PHSkeleton* hs = smart_cast<CSE_PHSkeleton*>(e);
+		if (m_eType == etStalker && hs && hs->_flags.test(CSE_PHSkeleton::flCrewHold) && !m_EntityAlife.use_simplified_visual())
+		{
+			m_EntityAlife.Visual()->dcast_PKinematics()->LL_SetBoneRoot(0);
+			dead_hold_begin();
+			m_dead_hold_grace = dead_hold_grace_load;
+		}
+		else
+			ActivateShell(NULL);
 	}
 
 	CSE_PHSkeleton* po = smart_cast<CSE_PHSkeleton*>(e);
@@ -360,6 +447,8 @@ void CCharacterPhysicsSupport::in_NetDestroy()
 	}
 
 	m_flags.set(fl_skeleton_in_shell, FALSE);
+	m_flags.set(fl_dead_hold, FALSE); // LEWD vehicle crew
+	m_flags.set(fl_dead_hold_release, FALSE);
 	CPHSkeleton::RespawnInit();
 	CPHDestroyable::RespawnInit();
 	m_eState = esAlive;
@@ -372,6 +461,7 @@ void CCharacterPhysicsSupport::in_NetDestroy()
 
 void CCharacterPhysicsSupport::in_NetSave(NET_Packet& P)
 {
+	SetCrewHoldFlag(dead_held()); // LEWD vehicle crew
 	CPHSkeleton::SaveNetState(P);
 }
 
@@ -524,6 +614,8 @@ const u32 hit_valide_time = 1000;
 
 void CCharacterPhysicsSupport::in_Hit(SHit& H, bool is_killing)
 {
+	if (m_flags.test(fl_dead_hold))
+		return; // LEWD vehicle crew: no ragdoll to push, no hit animation on a dead body
 	m_sv_hit = H;
 	m_hit_valide_time = Device.dwTimeGlobal + hit_valide_time;
 	if (m_EntityAlife.use_simplified_visual() || esRemoved == m_eState)
@@ -629,6 +721,8 @@ void CCharacterPhysicsSupport::in_UpdateCL()
 #endif
 	update_animation_collision();
 	m_character_shell_control.CalculateTimeDelta();
+	if (m_flags.test(fl_dead_hold))
+		dead_hold_update(); // LEWD vehicle crew: may make the ragdoll now
 	if (m_pPhysicsShell)
 	{
 		VERIFY(m_pPhysicsShell->isFullActive( ));
@@ -1478,6 +1572,8 @@ bool CCharacterPhysicsSupport::can_drop_active_weapon()
 
 void CCharacterPhysicsSupport::in_Die(bool hit)
 {
+	if (m_flags.test(fl_dead_hold))
+		return; // LEWD vehicle crew: the ragdoll is made when the car lets go
 	if (m_hit_valide_time < Device.dwTimeGlobal || !m_sv_hit.is_valide())
 	{
 		if (m_EntityAlife.use_simplified_visual())

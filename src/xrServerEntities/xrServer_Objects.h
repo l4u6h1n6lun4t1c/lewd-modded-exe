@@ -196,7 +196,8 @@ SERVER_ENTITY_DECLARE_BEGIN0(CSE_PHSkeleton)
 		flActive = (1 << 0),
 		flSpawnCopy = (1 << 1),
 		flSavedData = (1 << 2),
-		flNotSave = (1 << 3)
+		flNotSave = (1 << 3),
+		flCrewHold = (1 << 4) // LEWD vehicle crew: dead body held in a car seat, no ragdoll yet (other exes ignore the bit)
 	};
 
 	Flags8 _flags;
