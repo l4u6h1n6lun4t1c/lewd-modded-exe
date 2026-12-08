@@ -496,6 +496,39 @@ u32 CRender::lewd_hide_occluders(const Fobb& box)
 	return HOM.lewd_hide_box(box);
 }
 
+// LEWD: without its roof a house with its own (indoor) sector made the engine put a camera above it into that sector:
+// the ray down finds the floor, so only what is seen through the house's doors and windows was drawn (no trees, no ground).
+u32 CRender::lewd_open_sectors(const Fobb& box)
+{
+	CSector* outdoor = 0;
+	float best = 0;
+	for (u32 s = 0; s < Sectors.size(); s++)
+	{
+		CSector* S = (CSector*)Sectors[s];
+		if (!S->root()) continue;
+		float vol = S->root()->vis.box.getvolume();
+		if (vol > best) { best = vol; outdoor = S; }
+	}
+	if (!outdoor) return 0;
+	// world AABB of the OBB (rotate.i/j/k = box axes)
+	const Fmatrix33& R = box.m_rotate;
+	const Fvector& h = box.m_halfsize;
+	Fvector e;
+	e.set(_abs(R.i.x) * h.x + _abs(R.j.x) * h.y + _abs(R.k.x) * h.z,
+	      _abs(R.i.y) * h.x + _abs(R.j.y) * h.y + _abs(R.k.y) * h.z,
+	      _abs(R.i.z) * h.x + _abs(R.j.z) * h.y + _abs(R.k.z) * h.z);
+	Fbox B;
+	B.min.sub(box.m_translate, e);
+	B.max.add(box.m_translate, e);
+	for (u32 s = 0; s < Sectors.size(); s++)
+	{
+		CSector* S = (CSector*)Sectors[s];
+		if (S == outdoor || !S->root()) continue;
+		if (S->root()->vis.box.intersect(B)) PortalTraverser.lewd_open_sector(S, outdoor);
+	}
+	return PortalTraverser.lewd_open.size();
+}
+
 // LEWD: trees and MU objects (wrecks) are instances that share one mesh range in level.geom, so hiding their index
 // range would hide every copy. Instead the instance visual gets a flag its Render() checks. A LOD visual whose
 // children are all gone stops drawing its far billboard too.

@@ -107,6 +107,7 @@ void CPortal::Setup(Fvector* V, int vcnt, CSector* face, CSector* back)
 //
 CSector::~CSector()
 {
+	PortalTraverser.lewd_forget(this);
 }
 
 //

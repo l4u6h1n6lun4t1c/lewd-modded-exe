@@ -855,6 +855,8 @@ int lewd_static_hide(int g)
 		hidden += ::Render->lewd_hide_visuals(&G.vis[0], (u32)G.vis.size());
 	// occluders
 	::Render->lewd_hide_occluders(G.box);
+	// indoor sector of a destroyed house (not for trees / wrecks)
+	if (G.vis.empty()) ::Render->lewd_open_sectors(G.box);
 	return (int)hidden;
 }
 // ---------------------------------------------------------------------------------------------------------------

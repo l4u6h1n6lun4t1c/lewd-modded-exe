@@ -8,6 +8,27 @@ CPortalTraverser PortalTraverser;
 CPortalTraverser::CPortalTraverser()
 {
 	i_marker = 0xffffffff;
+	lewd_outdoor = 0;
+}
+
+bool CPortalTraverser::lewd_is_open(const CSector* S) const
+{
+	for (u32 i = 0; i < lewd_open.size(); i++) if (lewd_open[i] == S) return true;
+	return false;
+}
+
+void CPortalTraverser::lewd_open_sector(CSector* S, CSector* outdoor)
+{
+	if (!S || !outdoor || S == outdoor || lewd_is_open(S)) return;
+	lewd_outdoor = outdoor;
+	lewd_open.push_back(S);
+}
+
+void CPortalTraverser::lewd_forget(const CSector* S)
+{
+	if (S == lewd_outdoor) { lewd_outdoor = 0; lewd_open.clear(); return; }
+	for (u32 i = 0; i < lewd_open.size(); i++)
+		if (lewd_open[i] == S) { lewd_open.erase(lewd_open.begin() + i); return; }
 }
 
 #ifdef DEBUG
@@ -36,11 +57,28 @@ void CPortalTraverser::traverse(IRender_Sector* start, CFrustum& F, Fvector& vBa
 	i_mXFORM = mXFORM;
 	i_mXFORM_01.mul(m_viewport_01, mXFORM);
 	i_start = (CSector*)start;
+	if (lewd_outdoor && lewd_is_open(i_start)) i_start = lewd_outdoor;
 	r_sectors.clear();
 	_scissor scissor;
 	scissor.set(0, 0, 1, 1);
 	scissor.depth = 0;
 	i_start->traverse(F, scissor);
+
+	// LEWD: an open sector is seen wherever the outdoor sector is seen
+	if (lewd_outdoor && lewd_outdoor->r_marker == i_marker)
+	{
+		for (u32 i = 0; i < lewd_open.size(); i++)
+		{
+			CSector* S = lewd_open[i];
+			if (S->r_marker != i_marker)
+			{
+				S->r_marker = i_marker;
+				r_sectors.push_back(S);
+			}
+			S->r_frustums = lewd_outdoor->r_frustums;
+			S->r_scissors = lewd_outdoor->r_scissors;
+		}
+	}
 
 	if (options & VQ_SCISSOR)
 	{

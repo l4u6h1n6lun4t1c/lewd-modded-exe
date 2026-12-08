@@ -102,6 +102,10 @@ public:
 	CSector* i_start; // input:	starting point
 	xr_vector<IRender_Sector*> r_sectors; // result
 	xr_vector<std::pair<CPortal*, float>> f_portals; // 
+	// LEWD: indoor sectors of houses that were destroyed (walls / roof hidden). They are drawn as a part of the outdoor
+	// sector: portals no longer limit the view from inside or into them
+	CSector* lewd_outdoor;
+	xr_vector<CSector*> lewd_open;
 	ref_shader f_shader;
 	ref_geom f_geom;
 public:
@@ -110,6 +114,9 @@ public:
 	void destroy();
 	void traverse(IRender_Sector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM, u32 options);
 	void fade_portal(CPortal* _p, float ssa);
+	bool lewd_is_open(const CSector* S) const;
+	void lewd_open_sector(CSector* S, CSector* outdoor);
+	void lewd_forget(const CSector* S);      // the sector is destroyed (level unload)
 	void fade_render();
 #ifdef DEBUG
 	void							dbg_draw		();

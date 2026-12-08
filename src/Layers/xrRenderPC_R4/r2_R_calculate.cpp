@@ -30,6 +30,7 @@ void CRender::Calculate()
 	if (!vLastCameraPos.similar(Device.vCameraPosition, EPS_S))
 	{
 		CSector* pSector = (CSector*)detectSector(Device.vCameraPosition);
+		if (pSector && PortalTraverser.lewd_outdoor && PortalTraverser.lewd_is_open(pSector)) pSector = PortalTraverser.lewd_outdoor; // LEWD: destroyed house
 		if (pSector && (pSector != pLastSector))
 			g_pGamePersistent->OnSectorChanged(translateSector(pSector));
 
