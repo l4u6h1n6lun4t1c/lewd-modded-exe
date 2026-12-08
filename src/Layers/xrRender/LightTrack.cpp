@@ -439,6 +439,20 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 		sky_rays_uptodate = _min(sky_rays_uptodate, lt_hemisamples);
 #endif	//	RENDER!=R_R1
 
+		// LEWD (AW t81k7b: walls 15-25 % darker at the swap, back after ~6 frames): hemi_cube below is a plain sum over
+		// the samples taken so far, 5 per frame, 26 in all = a fade-in of 6 frames. Open-sky objects trace nothing
+		// (every sample is "true"), so they take all samples in their first update.
+		if (lewd_sun_static < 0)
+			lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
+		if (lewd_sun_static == 1 && result_count < lt_hemisamples)
+		{
+			for (int i = 0; i < lt_hemisamples; i++) result[i] = true;
+			result_count = lt_hemisamples;
+#if RENDER!=R_R1
+			sky_rays_uptodate = lt_hemisamples;
+#endif
+		}
+
 		for (u32 it = 0; it < (u32)ps_r2_dhemi_count; it++)
 		{
 			// five samples per one frame
