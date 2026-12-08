@@ -550,6 +550,7 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
 		.def("get_luminocity_hemi", &CScriptGameObject::GetLuminocityHemi)
 		.def("get_luminocity", &CScriptGameObject::GetLuminocity)
 		.def("set_health_ex", &CScriptGameObject::SetHealthEx)
+		.def("lewd_draw_state", SAFE_WRAP(&CScriptGameObject::LewdDrawState))
 		.def("force_set_position", SAFE_WRAP(&CScriptGameObject::ForceSetPosition))
 		.def("force_set_angle", SAFE_WRAP(&CScriptGameObject::ForceSetAngle))
 		.def("angle", SAFE_WRAP(&CScriptGameObject::Angle))

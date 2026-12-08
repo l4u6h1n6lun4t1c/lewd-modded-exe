@@ -2642,6 +2642,35 @@ float CScriptGameObject::GetLuminocity()
 	return e->renderable_ROS()->get_luminocity();
 }
 
+// LEWD: the render tree follows an object only in its own updates, and an object that is not drawn and more than 30 m
+// away gets those from the scheduler alone. A prepared piece put in place from far off stayed invisible until its turn came.
+static void lewd_spatial_follow(CObject& O)
+{
+	if (O.H_Parent() || !O.spatial.node_ptr || !O.Visual()) return;
+	Fvector c;
+	O.Center(c);
+	if (c.distance_to_sqr(O.spatial.sphere.P) < 0.25f) return;
+	O.spatial_move();
+	O.MakeMeCrow();
+}
+
+LPCSTR CScriptGameObject::LewdDrawState()
+{
+	static string256 buf;
+	CObject& O = object();
+	if (!O.Visual()) return "no visual";
+	Fvector c;
+	O.Center(c);
+	const vis_data& v = O.Visual()->getVisData();
+	IRender_Sector* cam = ::Render->detectSector(Device.vCameraPosition);
+	IRender_Sector* now = ::Render->detectSector(c);
+	xr_sprintf(buf, "tree %.1f m off, node %d, vis %d, sector %s/%s, hom ago %d next %d, cam %.0f m",
+		c.distance_to(O.spatial.sphere.P), O.spatial.node_ptr ? 1 : 0, O.getVisible() ? 1 : 0,
+		!O.spatial.sector ? "none" : O.spatial.sector == cam ? "cam" : "other", !now ? "none" : now == cam ? "cam" : "other",
+		int(Device.dwFrame - v.hom_tested), int(v.hom_frame) - int(Device.dwFrame), c.distance_to(Device.vCameraPosition));
+	return buf;
+}
+
 void CScriptGameObject::ForceSetPosition(Fvector pos, bool enable)
 {
 	CPhysicsShellHolder* sh = object().cast_physics_shell_holder();
@@ -2661,6 +2690,7 @@ void CScriptGameObject::ForceSetPosition(Fvector pos, bool enable)
 
 	if (sh->character_physics_support())
 		sh->character_physics_support()->ForceTransform(M);
+	lewd_spatial_follow(object());
 }
 
 
@@ -2685,6 +2715,7 @@ void CScriptGameObject::ForceSetRotation(Fvector rot, bool enable)
 
 	if (sh->character_physics_support())
 		sh->character_physics_support()->ForceTransform(M);
+	lewd_spatial_follow(object());
 }
 
 void CScriptGameObject::ForceSetAngle(Fvector ang, bool bActivate)
