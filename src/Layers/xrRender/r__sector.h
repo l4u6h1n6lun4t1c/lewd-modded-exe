@@ -61,4 +61,32 @@ public:
 	virtual ~CSector();
 };
 
+// LEWD: indoor sectors of houses that were destroyed (walls / roof hidden by level.lewd_static_hide). They are drawn
+// as a part of the outdoor sector: portals no longer limit the view from inside or into them. A traversal that starts
+// in an open sector starts in the outdoor sector, and every open sector is seen wherever the outdoor sector is seen.
+struct SLewdOpenSectors
+{
+	CSector* outdoor = nullptr;
+	xr_vector<CSector*> open;
+	bool is_open(const CSector* S) const
+	{
+		for (const CSector* O : open) if (O == S) return true;
+		return false;
+	}
+	void open_sector(CSector* S, CSector* outdoor_sector)
+	{
+		if (!S || !outdoor_sector || S == outdoor_sector || is_open(S)) return;
+		outdoor = outdoor_sector;
+		open.push_back(S);
+	}
+	void forget(const CSector* S)      // the sector is destroyed (level unload)
+	{
+		if (S == outdoor) { outdoor = nullptr; open.clear(); return; }
+		for (u32 i = 0; i < open.size(); i++)
+			if (open[i] == S) { open.erase(open.begin() + i); return; }
+	}
+	CSector* redirect(CSector* S) const { return (outdoor && S && is_open(S)) ? outdoor : S; }
+};
+extern SLewdOpenSectors g_lewd_open_sectors;
+
 #endif // !defined(AFX_PORTAL_H__1FC2D371_4A19_49EA_BD1E_2D0F8DEBBF15__INCLUDED_)

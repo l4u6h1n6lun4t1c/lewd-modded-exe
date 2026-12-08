@@ -50,8 +50,11 @@ void CPortal::Setup(Fvector* V, int vcnt, CSector* face, CSector* back)
 }
 
 //
+SLewdOpenSectors g_lewd_open_sectors;     // LEWD (r__sector.h)
+
 CSector::~CSector()
 {
+	g_lewd_open_sectors.forget(this);
 }
 
 //
