@@ -1013,6 +1013,7 @@ void R_dsgraph_structure::r_dsgraph_render_subspace(IRender_Sector* _sector, CFr
 		{
 			ISpatial* spatial = lstRenderables[o_it];
 			CSector* sector = (CSector*)spatial->spatial.sector;
+			if (0 == sector) sector = PortalTraverser.lewd_outdoor; // LEWD: shadow of a house piece without a sector (see render_main)
 			if (0 == sector) continue; // disassociated from S/P structure
 			if (PortalTraverser.i_marker != sector->r_marker) continue; // inactive (untouched) sector
 			for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)

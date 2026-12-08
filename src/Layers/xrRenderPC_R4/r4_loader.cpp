@@ -510,6 +510,7 @@ u32 CRender::lewd_open_sectors(const Fobb& box)
 		if (vol > best) { best = vol; outdoor = S; }
 	}
 	if (!outdoor) return 0;
+	PortalTraverser.lewd_outdoor = outdoor; // also without an indoor sector: for objects that have no sector
 	// world AABB of the OBB (rotate.i/j/k = box axes)
 	const Fmatrix33& R = box.m_rotate;
 	const Fvector& h = box.m_halfsize;

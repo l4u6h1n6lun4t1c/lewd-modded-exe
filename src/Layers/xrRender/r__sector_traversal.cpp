@@ -27,8 +27,7 @@ void CPortalTraverser::lewd_open_sector(CSector* S, CSector* outdoor)
 u32 CPortalTraverser::lewd_close_all()
 {
 	u32 n = (u32)lewd_open.size();
-	lewd_open.clear();
-	lewd_outdoor = 0;
+	lewd_open.clear(); // lewd_outdoor stays: objects without a sector use it until the level is unloaded
 	return n;
 }
 

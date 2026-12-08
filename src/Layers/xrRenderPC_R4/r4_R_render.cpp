@@ -110,6 +110,9 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		{
 			ISpatial* spatial = lstRenderables[o_it];
 			spatial->spatial_updatesector();
+			// LEWD: there is no level ground under many house walls. Once the house is hidden a ray up / down finds nothing
+			// there, and an object that never had a sector was not drawn at all (missing wall pieces)
+			if (!spatial->spatial.sector && PortalTraverser.lewd_outdoor) spatial->spatial.sector = PortalTraverser.lewd_outdoor;
 			CSector* sector = (CSector*)spatial->spatial.sector;
 			if (0 == sector) continue; // disassociated from S/P structure
 
