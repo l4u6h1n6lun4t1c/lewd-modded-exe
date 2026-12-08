@@ -192,6 +192,7 @@ extern float g_lewd_collide_snd_min_speed; // LEWD t72 (physics_game.cpp): colli
 extern float g_lewd_debris_min_imp; // LEWD t79 (PHDestroyable.cpp): min share of the hit impulse for far debris parts
 extern float g_lewd_debris_max_vel; // LEWD t79 (PHDestroyable.cpp): launch speed cap of LEWD debris parts (m/s)
 extern int g_lewd_collide_snd_gap_ms;
+extern int g_lewd_ptc_frame_cap; // LEWD t83b (physics_game.cpp): collide particle groups per frame
 extern int g_lewd_camera_cull; // LEWD B12 (level_script.cpp)
 
 extern BOOL alifeObjectHangingLampIgnoreMatchConfiguration;
@@ -3255,6 +3256,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "lewd_debris_min_imp", &g_lewd_debris_min_imp, 0.f, 1.f);
 	CMD4(CCC_Float, "lewd_debris_max_vel", &g_lewd_debris_max_vel, 0.f, 100.f);
 	CMD4(CCC_Integer, "lewd_collide_snd_gap_ms", &g_lewd_collide_snd_gap_ms, 0, 2000);
+	CMD4(CCC_Integer, "lewd_ptc_frame_cap", &g_lewd_ptc_frame_cap, 0, 1000);
 	CMD4(CCC_Integer, "lewd_hull_ignore_mtl", &g_lewd_hull_pass_mtl, 0, 1);
 	CMD4(CCC_Integer, "lewd_hull_pass_steep_grass", &g_lewd_hull_pass_steep_grass, 0, 1);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op

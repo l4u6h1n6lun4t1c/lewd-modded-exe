@@ -214,6 +214,8 @@ IC bool play_liquid_particle_criteria(dxGeomUserData& data, float vel_cret)
 }
 
 
+static bool lewd_collide_ptc_ok(const dContactGeom* c, const void* key);
+
 template <class Pars>
 void play_particles(float vel_cret, dxGeomUserData* data, const dContactGeom* c, bool b_invert_normal,
                     const SGameMtl* static_mtl, LPCSTR ps_name)
@@ -226,8 +228,11 @@ void play_particles(float vel_cret, dxGeomUserData* data, const dContactGeom* c,
 	bool play_not_liquid = !liquid && vel_cret > Pars::vel_cret_particles;
 
 	if (play_not_liquid)
-		Level().ph_commander().add_call(xr_new<CPHOnesCondition>(),
-		                                xr_new<CPHParticlesPlayCall>(*c, b_invert_normal, ps_name));
+	{
+		if (lewd_collide_ptc_ok(c, data))
+			Level().ph_commander().add_call(xr_new<CPHOnesCondition>(),
+			                                xr_new<CPHParticlesPlayCall>(*c, b_invert_normal, ps_name));
+	}
 	else if (play_liquid)
 	{
 		CPHFindLiquidParticlesComparer find(cast_fv(c->pos));
@@ -269,6 +274,44 @@ static bool lewd_collide_snd_ok(const dContactGeom* c, const void* key)
 	if (it != s_lewd_snd_last.end() && now - it->second < (u32)g_lewd_collide_snd_gap_ms)
 		return false;
 	s_lewd_snd_last[k] = now;
+	return true;
+}
+
+// LEWD t83 (village benches 5-7, 2026-12-08): the same for collide particles. An awake FIXED house piece (huge mass) that
+// touches the level passes the speed x sqrt(mass) test at every contact point of every physics step: thousands of
+// particle groups, frames of 0.4 - 1.2 s. Per body one group every 100 ms, at most lewd_ptc_frame_cap groups per frame
+// in all (console, default 8; 0 = this gate off, every contact plays as before).
+int g_lewd_ptc_frame_cap = 8;
+static xr_map<const void*, u32> s_lewd_ptc_last;
+static u32 s_lewd_ptc_prune = 0;
+static u32 s_lewd_ptc_frame = u32(-1);
+static u32 s_lewd_ptc_count = 0;
+static bool lewd_collide_ptc_ok(const dContactGeom* c, const void* key)
+{
+	if (g_lewd_ptc_frame_cap <= 0)
+		return true;
+	if (s_lewd_ptc_frame != Device.dwFrame)
+	{
+		s_lewd_ptc_frame = Device.dwFrame;
+		s_lewd_ptc_count = 0;
+	}
+	if (s_lewd_ptc_count >= (u32)g_lewd_ptc_frame_cap)
+		return false;
+	const u32 now = Device.dwTimeGlobal;
+	if (now - s_lewd_ptc_prune > 5000)
+	{
+		s_lewd_ptc_prune = now;
+		for (auto it = s_lewd_ptc_last.begin(); it != s_lewd_ptc_last.end();)
+			if (now - it->second > 2000) it = s_lewd_ptc_last.erase(it); else ++it;
+	}
+	dBodyID b = dGeomGetBody(c->g1);
+	if (!b) b = dGeomGetBody(c->g2);
+	const void* k = b ? (const void*)b : key;
+	auto it = s_lewd_ptc_last.find(k);
+	if (it != s_lewd_ptc_last.end() && now - it->second < 100)
+		return false;
+	s_lewd_ptc_last[k] = now;
+	s_lewd_ptc_count++;
 	return true;
 }
 
