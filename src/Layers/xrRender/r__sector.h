@@ -85,6 +85,20 @@ struct SLewdOpenSectors
 		for (u32 i = 0; i < open.size(); i++)
 			if (open[i] == S) { open.erase(open.begin() + i); return; }
 	}
+	u32 close_all()                    // every sector is indoor again; returns how many were open
+	{
+		u32 n = (u32)open.size();
+		open.clear();
+		outdoor = nullptr;
+		return n;
+	}
+	bool inner_portal(CPortal* P) const // joins two sectors that are both drawn as outdoor now
+	{
+		if (!outdoor) return false;
+		const CSector* A = P->Front();
+		const CSector* B = P->Back();
+		return (A == outdoor || is_open(A)) && (B == outdoor || is_open(B));
+	}
 	CSector* redirect(CSector* S) const { return (outdoor && S && is_open(S)) ? outdoor : S; }
 };
 extern SLewdOpenSectors g_lewd_open_sectors;

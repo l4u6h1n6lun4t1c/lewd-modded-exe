@@ -562,6 +562,13 @@ u32 CRender::lewd_open_sectors(const Fobb& box)
 	return (u32)g_lewd_open_sectors.open.size();
 }
 
+u32 CRender::lewd_close_sectors()
+{
+	u32 n = g_lewd_open_sectors.close_all();
+	if (n) vLastCameraPos.set(flt_max, flt_max, flt_max);    // a still camera must find its sector again
+	return n;
+}
+
 // LEWD: trees and MU objects (wrecks) are instances that share one mesh range in level.geom, so hiding their index
 // range would hide every copy. Instead the instance visual gets a flag its Render() checks. A LOD visual whose
 // children are all gone stops drawing its far billboard too.
