@@ -88,8 +88,7 @@ struct SLewdOpenSectors
 	u32 close_all()                    // every sector is indoor again; returns how many were open
 	{
 		u32 n = (u32)open.size();
-		open.clear();
-		outdoor = nullptr;
+		open.clear(); // outdoor stays: objects without a sector use it until the level is unloaded
 		return n;
 	}
 	bool inner_portal(CPortal* P) const // joins two sectors that are both drawn as outdoor now

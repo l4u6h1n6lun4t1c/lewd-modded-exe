@@ -1270,6 +1270,9 @@ void CDSGraphManager::r_dsgraph_capture_dynamic(CObject* O)
 				if (0 == spatial) continue;
 				if (R4FullDetailRejectSpatial(spatial.get(), i_mask[CDSGraphManager::fl_normal])) continue;
 				CSector* sector = (CSector*)spatial->spatial.sector;
+				// LEWD t83b: there is no level ground under many house walls. Once the house is hidden a ray up / down finds
+				// nothing there, so a piece that never had a sector is drawn (and casts shadows) with the outdoor sector
+				if (0 == sector) sector = g_lewd_open_sectors.outdoor;
 				if (0 == sector) continue;
 
 				// an object holding a layer bit, or holding an item with one, stays in the frame when occlusion hides it
