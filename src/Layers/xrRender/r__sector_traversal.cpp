@@ -24,6 +24,22 @@ void CPortalTraverser::lewd_open_sector(CSector* S, CSector* outdoor)
 	lewd_open.push_back(S);
 }
 
+u32 CPortalTraverser::lewd_close_all()
+{
+	u32 n = (u32)lewd_open.size();
+	lewd_open.clear();
+	lewd_outdoor = 0;
+	return n;
+}
+
+bool CPortalTraverser::lewd_inner_portal(CPortal* P) const
+{
+	if (!lewd_outdoor) return false;
+	const CSector* A = P->Front();
+	const CSector* B = P->Back();
+	return (A == lewd_outdoor || lewd_is_open(A)) && (B == lewd_outdoor || lewd_is_open(B));
+}
+
 void CPortalTraverser::lewd_forget(const CSector* S)
 {
 	if (S == lewd_outdoor) { lewd_outdoor = 0; lewd_open.clear(); return; }

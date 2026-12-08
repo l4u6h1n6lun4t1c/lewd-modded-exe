@@ -430,6 +430,8 @@ public:
 	virtual u32 lewd_hide_occluders(const Fobb& box) { return 0; }
 	// indoor sectors that reach into the box become a part of the outdoor sector; returns how many are open now
 	virtual u32 lewd_open_sectors(const Fobb& box) { return 0; }
+	// all of them are indoor again; returns how many were open (the caller reopens those of the groups still hidden)
+	virtual u32 lewd_close_sectors() { return 0; }
 	// LEWD: never draw these level visuals again (shared-mesh instances: trees, MU wrecks), by level visual index
 	virtual u32 lewd_hide_visuals(const u32* ids, u32 n) { return 0; }
 	// LEWD regrow: undo the three above (indices re-read from level.geom / level.geomx)

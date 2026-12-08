@@ -163,7 +163,8 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor)
 			ssa *= _abs(PORTAL->P.n.dotproduct(dir2portal));
 			if (ssa < r_ssaDISCARD) continue;
 
-			if (PortalTraverser.i_options & CPortalTraverser::VQ_FADE)
+			// LEWD: no fade polygon in the door / window openings of a destroyed house (they would float in the air)
+			if ((PortalTraverser.i_options & CPortalTraverser::VQ_FADE) && !PortalTraverser.lewd_inner_portal(PORTAL))
 			{
 				if (ssa < r_ssaLOD_A) PortalTraverser.fade_portal(PORTAL, ssa);
 				if (ssa < r_ssaLOD_B) continue ;

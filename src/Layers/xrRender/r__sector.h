@@ -117,6 +117,8 @@ public:
 	bool lewd_is_open(const CSector* S) const;
 	void lewd_open_sector(CSector* S, CSector* outdoor);
 	void lewd_forget(const CSector* S);      // the sector is destroyed (level unload)
+	u32 lewd_close_all();                    // every sector is indoor again; returns how many were open
+	bool lewd_inner_portal(CPortal* P) const; // joins two sectors that are both drawn as outdoor now
 	void fade_render();
 #ifdef DEBUG
 	void							dbg_draw		();

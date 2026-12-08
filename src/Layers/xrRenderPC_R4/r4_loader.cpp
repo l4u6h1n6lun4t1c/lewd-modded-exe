@@ -526,7 +526,14 @@ u32 CRender::lewd_open_sectors(const Fobb& box)
 		if (S == outdoor || !S->root()) continue;
 		if (S->root()->vis.box.intersect(B)) PortalTraverser.lewd_open_sector(S, outdoor);
 	}
-	return PortalTraverser.lewd_open.size();
+	return (u32)PortalTraverser.lewd_open.size();
+}
+
+u32 CRender::lewd_close_sectors()
+{
+	u32 n = PortalTraverser.lewd_close_all();
+	if (n) vLastCameraPos.set(flt_max, flt_max, flt_max);    // a still camera must find its sector again
+	return n;
 }
 
 // LEWD: trees and MU objects (wrecks) are instances that share one mesh range in level.geom, so hiding their index

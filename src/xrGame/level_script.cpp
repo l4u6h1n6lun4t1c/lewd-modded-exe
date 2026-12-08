@@ -787,6 +787,10 @@ int lewd_static_unhide(int g)
 	if (!G.vis.empty())
 		back += ::Render->lewd_unhide_visuals(&G.vis[0], (u32)G.vis.size());
 	::Render->lewd_unhide_occluders(G.box);
+	// indoor sectors: only those of houses that still have hidden parts stay open
+	if (G.vis.empty() && ::Render->lewd_close_sectors())
+		for (const lewd_hide_group& H : lewd_hide_groups)
+			if (H.done && H.vis.empty()) ::Render->lewd_open_sectors(H.box);
 	return (int)back;
 }
 
