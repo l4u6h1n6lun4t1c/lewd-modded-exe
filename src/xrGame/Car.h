@@ -937,6 +937,25 @@ public:
 		void* visual; // the visual the pose was played on (a visual change plays it again)
 		bool releasing; // waiting for the ragdoll, then the car's velocity and collide group go on it
 	};
+	// SKETCH 2026-12-13 (not built): short fall into the dead pose. M163 #4 showed a 1-frame snap with the engine's own
+	// cycle mixing, so the dead cycle is played WITHOUT mixing and a bone callback slerps each bone's LOCAL transform from
+	// a snapshot of the last living frame (look-at turns included) to the dead pose over crew_dead_blend_ms.
+	struct SCrewPoseBlend;
+	struct SCrewPoseBlendBone
+	{
+		SCrewPoseBlend* owner;
+		u16 bone;
+	};
+	struct SCrewPoseBlend
+	{
+		u16 npc_id;
+		void* visual; // the visual the snapshot belongs to (a new visual drops the blend without touching bones)
+		IKinematics* K;
+		u32 t0, dur; // ms
+		xr_vector<Fmatrix> from; // per bone, local to its parent
+		xr_vector<SCrewPoseBlendBone> bones; // callback params (stable: the vector is never resized after setup)
+	};
+	static void _BCL crew_pose_blend_cb(CBoneInstance* B);
 	struct SCrewBelt
 	{
 		u16 npc_id;
@@ -983,6 +1002,12 @@ private:
 	xr_vector<SCrewSeat> m_crew;
 	xr_vector<SCrewBelt> m_crew_belts;
 	xr_vector<SCrewHold> m_crew_holds;
+	xr_vector<SCrewPoseBlend*> m_crew_pose_blends; // SKETCH: owned, deleted by crew_pose_blend_drop
+	static void crew_pose_snapshot(IKinematics* K, xr_vector<Fmatrix>& from);
+	void crew_pose_blend_begin(CAI_Stalker* npc, IKinematics* K, xr_vector<Fmatrix>& from);
+	void crew_pose_blends_update();
+	void crew_pose_blend_drop(u32 i, bool touch_bones);
+	void crew_pose_blends_drop_npc(u16 npc_id, bool touch_bones);
 	bool m_crew_processing = false;
 	u16 m_crew_last_hitter = u16(-1);
 	u16 m_crew_killer = u16(-1);

@@ -81,7 +81,7 @@ CCar::SCrewSeat* CCar::crew_find(u16 npc_id)
 
 void CCar::crew_processing_check()
 {
-	const bool need = !m_crew.empty() || !m_crew_belts.empty() || !m_crew_holds.empty();
+	const bool need = !m_crew.empty() || !m_crew_belts.empty() || !m_crew_holds.empty() || !m_crew_pose_blends.empty();
 	if (need && !m_crew_processing)
 	{
 		processing_activate();
@@ -266,7 +266,7 @@ void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant)
 
 void CCar::crew_update()
 {
-	if (m_crew.empty() && m_crew_belts.empty() && m_crew_holds.empty())
+	if (m_crew.empty() && m_crew_belts.empty() && m_crew_holds.empty() && m_crew_pose_blends.empty())
 		return;
 
 	for (u32 i = 0; i < m_crew.size();)
@@ -288,6 +288,7 @@ void CCar::crew_update()
 		++i;
 	}
 
+	crew_pose_blends_update(); // SKETCH: before the holds, so a release this frame hands the bones back first
 	crew_holds_update(); // before the belts: a released body gets its belt entry here
 	crew_belts_update();
 	crew_processing_check();
@@ -301,6 +302,7 @@ CCar::SCrewHold* CCar::crew_hold_find(u16 npc_id)
 	return nullptr;
 }
 
+static const u32 crew_dead_blend_ms = 300; // SKETCH 2026-12-13: owner card ~0.3 s fall into the dead pose; 0 = old snap
 // play the dead pose; nothing else animates a dead stalker, so once per visual is enough
 bool CCar::crew_dead_pose(CAI_Stalker* npc, const shared_str& anim, bool instant)
 {
@@ -313,17 +315,155 @@ bool CCar::crew_dead_pose(CAI_Stalker* npc, const shared_str& anim, bool instant
 		return false;
 	if (npc->animation_movement_controlled())
 		npc->destroy_anim_mov_ctrl();
+	// SKETCH: the last living frame, taken BEFORE the callbacks are reset, so the head/spine look-at turn is in it too
+	const bool blend = !instant && crew_dead_blend_ms > 0;
+	xr_vector<Fmatrix> from;
+	if (blend)
+	{
+		crew_pose_snapshot(K, from);
+		// diagnostic for the M163 #4 snap: what the engine still had playing when he died
+		u32 cycles = 0;
+		for (u16 part = 0; part < MAX_PARTS; ++part)
+			cycles += A->LL_PartBlendsCount(part);
+		Msg("[LEWD crew] dead pose %d: %u cycle blends at death, blending %u ms from the living frame", npc->ID(), cycles,
+		    crew_dead_blend_ms);
+	}
 	// aiming / look-at callbacks would turn the spine and head of the dead body (the ragdoll resets them all too)
 	for (u16 i = 0; i < K->LL_BoneCount(); ++i)
 		K->LL_GetBoneInstance(i).reset_callback();
-	A->PlayCycle(mid, instant ? FALSE : TRUE); // a death blends from the living seat pose = he slumps over
+	// no engine mixing any more: M163 #4 (2026-12-13) showed a 1-frame snap with PlayCycle(mid, TRUE). The fall is our
+	// bone callback blend now, which does not depend on what cycles were left playing
+	A->PlayCycle(mid, FALSE);
+	K->CalculateBones_Invalidate();
+	if (blend)
+		crew_pose_blend_begin(npc, K, from);
 	if (instant)
-	{
-		K->CalculateBones_Invalidate();
 		K->CalculateBones(TRUE);
-	}
 	return true;
 }
+
+// ---- SKETCH 2026-12-13: blend from the living frame into the dead pose (not built, not tested) ----------------------
+
+// model-space bone transforms of the last calculated frame -> local to each parent
+void CCar::crew_pose_snapshot(IKinematics* K, xr_vector<Fmatrix>& from)
+{
+	const u16 n = K->LL_BoneCount();
+	from.resize(n);
+	for (u16 i = 0; i < n; ++i)
+	{
+		const Fmatrix& M = K->LL_GetTransform(i);
+		const u16 par = K->LL_GetData(i).GetParentID();
+		if (i == K->LL_GetBoneRoot() || par == BI_NONE)
+		{
+			from[i].set(M);
+			continue;
+		}
+		Fmatrix Pi;
+		Pi.invert(K->LL_GetTransform(par));
+		from[i].mul_43(Pi, M);
+	}
+}
+
+// runs after the bone's dead-pose matrix is built and BEFORE its children (CKinematics::CLBone), so the parent's
+// matrix read here is already the blended one: blending in local space keeps the hierarchy (no stretched limbs)
+void _BCL CCar::crew_pose_blend_cb(CBoneInstance* B)
+{
+	SCrewPoseBlendBone* p = (SCrewPoseBlendBone*)B->callback_param();
+	SCrewPoseBlend& b = *p->owner;
+	float w = float(Device.dwTimeGlobal - b.t0) / float(b.dur);
+	clamp(w, 0.f, 1.f);
+	w = w * w * (3.f - 2.f * w); // ease in and out: no visible start or stop
+	const u16 par = b.K->LL_GetData(p->bone).GetParentID();
+	Fmatrix P;
+	P.identity();
+	Fmatrix L = B->mTransform; // the dead pose, model space
+	if (p->bone != b.K->LL_GetBoneRoot() && par != BI_NONE)
+	{
+		P.set(b.K->LL_GetTransform(par));
+		Fmatrix Pi;
+		Pi.invert(P);
+		L.mul_43(Pi, B->mTransform);
+	}
+	const Fmatrix& F = b.from[p->bone];
+	Fquaternion qf, qd, q;
+	qf.set(F);
+	qd.set(L);
+	q.slerp(qf, qd, w);
+	Fvector t;
+	t.lerp(F.c, L.c, w);
+	Fmatrix R;
+	R.mk_xform(q, t);
+	B->mTransform.mul_43(P, R);
+}
+
+void CCar::crew_pose_blend_begin(CAI_Stalker* npc, IKinematics* K, xr_vector<Fmatrix>& from)
+{
+	crew_pose_blends_drop_npc(npc->ID(), true);
+	SCrewPoseBlend* b = xr_new<SCrewPoseBlend>();
+	b->npc_id = npc->ID();
+	b->visual = npc->Visual();
+	b->K = K;
+	b->t0 = Device.dwTimeGlobal;
+	b->dur = crew_dead_blend_ms;
+	b->from.swap(from);
+	const u16 n = K->LL_BoneCount();
+	b->bones.resize(n);
+	for (u16 i = 0; i < n; ++i)
+	{
+		b->bones[i].owner = b;
+		b->bones[i].bone = i;
+		K->LL_GetBoneInstance(i).set_callback(bctCustom, crew_pose_blend_cb, &b->bones[i], FALSE);
+	}
+	m_crew_pose_blends.push_back(b);
+	crew_processing_check();
+}
+
+// touch_bones = false when the visual may be gone or replaced: never write callbacks into a destroyed kinematics
+void CCar::crew_pose_blend_drop(u32 i, bool touch_bones)
+{
+	SCrewPoseBlend* b = m_crew_pose_blends[i];
+	if (touch_bones)
+		for (u16 j = 0; j < b->K->LL_BoneCount(); ++j)
+		{
+			CBoneInstance& B = b->K->LL_GetBoneInstance(j);
+			if (B.callback() == crew_pose_blend_cb) // the ragdoll (ActivateShell) puts its own callbacks: leave those
+				B.reset_callback();
+		}
+	xr_delete(b);
+	m_crew_pose_blends.erase(m_crew_pose_blends.begin() + i);
+}
+
+void CCar::crew_pose_blends_drop_npc(u16 npc_id, bool touch_bones)
+{
+	for (u32 i = 0; i < m_crew_pose_blends.size();)
+		if (m_crew_pose_blends[i]->npc_id == npc_id)
+			crew_pose_blend_drop(i, touch_bones);
+		else
+			++i;
+}
+
+void CCar::crew_pose_blends_update()
+{
+	for (u32 i = 0; i < m_crew_pose_blends.size();)
+	{
+		SCrewPoseBlend* b = m_crew_pose_blends[i];
+		CAI_Stalker* npc = crew_stalker_by_id(b->npc_id);
+		if (!npc || npc->Visual() != b->visual)
+		{
+			crew_pose_blend_drop(i, false);
+			continue;
+		}
+		// done, or the ragdoll is being made: hand the bones back (the held cycle alone gives the same end pose)
+		CCharacterPhysicsSupport* cps = npc->character_physics_support();
+		if (Device.dwTimeGlobal >= b->t0 + b->dur + 100 || !cps || !cps->dead_held())
+		{
+			crew_pose_blend_drop(i, true);
+			continue;
+		}
+		++i;
+	}
+}
+// ---- end SKETCH --------------------------------------------------------------------------------------------------
 
 void CCar::crew_holds_update()
 {
@@ -1109,6 +1249,11 @@ void CCar::crew_release_all()
 	m_crew_belts.clear();
 	// not released here: the car may only go offline, the body follows. If it stays, its own grace time makes the ragdoll
 	m_crew_holds.clear();
+	while (!m_crew_pose_blends.empty()) // SKETCH: our callback params die with the car
+	{
+		CAI_Stalker* bn = crew_stalker_by_id(m_crew_pose_blends.back()->npc_id);
+		crew_pose_blend_drop(m_crew_pose_blends.size() - 1, bn && bn->Visual() == m_crew_pose_blends.back()->visual);
+	}
 	while (!m_crew.empty())
 	{
 		const u16 id = m_crew.back().npc_id;

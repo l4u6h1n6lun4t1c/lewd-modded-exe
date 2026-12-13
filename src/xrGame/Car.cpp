@@ -2355,6 +2355,7 @@ void CCar::net_Relcase(CObject* O)
 		if (m_crew_belts[i].npc_id == O->ID()) m_crew_belts.erase(m_crew_belts.begin() + i); else ++i;
 	for (u32 i = 0; i < m_crew_holds.size();)
 		if (m_crew_holds[i].seat.npc_id == O->ID()) m_crew_holds.erase(m_crew_holds.begin() + i); else ++i;
+	crew_pose_blends_drop_npc(O->ID(), false); // SKETCH: the visual goes with the object
 }
 
 void CCar::ASCUpdate()
