@@ -147,6 +147,7 @@ public:
 	void in_shedule_Update(u32 DT);
 	void in_NetSpawn(CSE_Abstract* e);
 	void in_NetDestroy();
+	bool drop_broken_death_motion(LPCSTR where); // LEWD
 	void destroy_imotion();
 	void in_NetRelcase(CObject* O);
 	void in_Init();

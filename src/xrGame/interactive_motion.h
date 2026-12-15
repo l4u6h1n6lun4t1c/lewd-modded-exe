@@ -33,6 +33,7 @@ public:
 	IC bool is_enabled() { return !!flags.test(fl_use_death_motion); }
 
 	void play();
+	IC const CPhysicsShell* motion_shell() const { return shell; } // LEWD: compared only, never dereferenced
 
 private:
 	virtual void move_update() =0;
