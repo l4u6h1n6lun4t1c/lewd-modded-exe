@@ -338,13 +338,60 @@ void CCharacterPhysicsSupport::SpawnCharacterCreate()
 	//}
 }
 
+extern void disable_bone_calculation(IKinematics& K, bool v); // imotion_position.cpp
+
+// LEWD: a death motion whose shell or skeleton is no longer the NPC's own crashed in imotion_position::move_update
+// (its skeleton pointer was 0 once and garbage once). Pointers are compared, the suspect ones are never followed.
+// The motion, and a shell with a wrong skeleton, are left allocated on purpose: both may already be freed, and the
+// animation blend still points at the motion. Returns true when something was dropped.
+bool CCharacterPhysicsSupport::drop_broken_death_motion(LPCSTR where)
+{
+	if (!is_imotion(m_interactive_motion))
+		return false;
+
+	IKinematics* K = m_EntityAlife.Visual() ? m_EntityAlife.Visual()->dcast_PKinematics() : NULL;
+	const void* motion_shell = m_interactive_motion->motion_shell();
+	const void* shell_K = m_pPhysicsShell ? m_pPhysicsShell->PKinematics() : NULL;
+	const bool shell_ok = m_pPhysicsShell && K && shell_K == K;
+	if (shell_ok && motion_shell == m_pPhysicsShell)
+		return false;
+
+	Msg("! LEWD death motion dropped in %s: [%s] id %d alive %d | motion shell %p, npc shell %p%s | shell skeleton %p, npc skeleton %p%s | t %u, died %u",
+	    where, m_EntityAlife.cName().c_str(), m_EntityAlife.ID(), m_EntityAlife.g_Alive() ? 1 : 0,
+	    motion_shell, (void*)m_pPhysicsShell, motion_shell == m_pPhysicsShell ? "" : " (DIFFERENT)",
+	    shell_K, (void*)K, shell_ok ? "" : " (DIFFERENT)",
+	    Device.dwTimeGlobal, m_EntityAlife.GetLevelDeathTime());
+
+	if (K)
+	{
+		if (IKinematicsAnimated* KA = m_EntityAlife.Visual()->dcast_PKinematicsAnimated())
+			KA->SetUpdateTracksCalback(0);
+		CBoneInstance& root = K->LL_GetBoneInstance(0);
+		if (root.callback_param() == (void*)m_interactive_motion)
+			root.reset_callback();
+		disable_bone_calculation(*K, false);
+	}
+	m_interactive_motion = NULL;
+
+	if (shell_ok)
+	{
+		m_pPhysicsShell->Enable();
+		m_pPhysicsShell->EnabledCallbacks(TRUE);
+	}
+	else
+		m_pPhysicsShell = NULL;
+	return true;
+}
+
 void CCharacterPhysicsSupport::destroy_imotion()
 {
+	drop_broken_death_motion("destroy_imotion");
 	destroy(m_interactive_motion);
 }
 
 void CCharacterPhysicsSupport::in_NetDestroy()
 {
+	drop_broken_death_motion("in_NetDestroy");
 	destroy(m_interactive_motion);
 	m_PhysicMovementControl->DestroyCharacter();
 
@@ -629,6 +676,7 @@ void CCharacterPhysicsSupport::in_UpdateCL()
 #endif
 	update_animation_collision();
 	m_character_shell_control.CalculateTimeDelta();
+	drop_broken_death_motion("in_UpdateCL");
 	if (m_pPhysicsShell)
 	{
 		VERIFY(m_pPhysicsShell->isFullActive( ));
