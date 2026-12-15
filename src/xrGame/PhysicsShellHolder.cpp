@@ -368,6 +368,8 @@ void CPhysicsShellHolder::deactivate_physics_shell()
 		}
 	}
 
+	if (character_physics_support() && character_physics_support()->interactive_motion())
+		Msg("! LEWD shell %p of [%s] id %d destroyed while its death motion runs", (void*)m_pPhysicsShell, cName().c_str(), ID());
 	destroy_physics_shell(m_pPhysicsShell);
 }
 
