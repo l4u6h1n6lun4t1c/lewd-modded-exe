@@ -1372,9 +1372,45 @@ void CCharacterPhysicsSupport::in_ChangeVisual()
 	RecreateSkeleton();
 }
 
+void CCharacterPhysicsSupport::end_death_motion_for_new_shell()
+{
+	if (!m_interactive_motion)
+		return;
+
+	// the fall animation can outlive the motion object: its blends must not call back into it
+	IKinematicsAnimated* KA = m_EntityAlife.Visual() ? m_EntityAlife.Visual()->dcast_PKinematicsAnimated() : NULL;
+	if (KA)
+	{
+		struct clear_motion_callback : public IterateBlendsCallback
+		{
+			void* param;
+
+			virtual void operator ()(CBlend& B)
+			{
+				if (B.CallbackParam != param)
+					return;
+				B.Callback = 0;
+				B.CallbackParam = 0;
+			}
+		} clear;
+		clear.param = m_interactive_motion;
+		KA->LL_IterateBlends(clear);
+	}
+
+	if (is_imotion(m_interactive_motion))
+		Msg("* LEWD death motion ended before the shell rebuild: [%s] id %d | t %u, died %u",
+		    m_EntityAlife.cName().c_str(), m_EntityAlife.ID(), Device.dwTimeGlobal, m_EntityAlife.GetLevelDeathTime());
+
+	destroy_imotion(); // drops a motion with a foreign shell first, so nothing freed is touched
+}
+
 void CCharacterPhysicsSupport::RecreateSkeleton()
 {
 	if (!m_physics_skeleton && !m_pPhysicsShell) return;
+
+	// LEWD: a running death motion works on m_pPhysicsShell, so it must end before that shell is deleted below
+	// (set_bone_visible on a fresh corpse gets here in the middle of the motion)
+	end_death_motion_for_new_shell();
 
 	if (m_pPhysicsShell)
 	{

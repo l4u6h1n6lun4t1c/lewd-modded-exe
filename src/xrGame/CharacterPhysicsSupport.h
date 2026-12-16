@@ -155,6 +155,7 @@ public:
 	void in_Hit(SHit& H, bool is_killing = false);
 	void in_NetSave(NET_Packet& P);
 	void in_ChangeVisual();
+	void end_death_motion_for_new_shell(); // LEWD
 	void RecreateSkeleton();
 	void in_Die(bool hit = true);
 	void on_create_anim_mov_ctrl();
