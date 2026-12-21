@@ -3,17 +3,20 @@
 
 // LEWD debris burst - R4 drawing (simulation: xrEngine/LewdDebris.cpp).
 //
-// Approach: CPU pre-transformed geometry through the shared dynamic vertex/index streams (RCache.Vertex /
-// RCache.Index), one draw call per material per batch of up to 512 chunks, drawn inside the deferred
+// Approach: chunk-local geometry through the shared dynamic vertex/index streams (RCache.Vertex /
+// RCache.Index), one draw call per material per batch of up to 72 chunks, drawn inside the deferred
 // G-buffer pass right after the detail objects. The shader is the stock deferred model shader
-// ("models\\model" + the class texture) compiled for the single-bone hardware-skinning vertex layout
-// (SKIN_0, same 36-byte vertex as every rigid physics prop: vertHW_1W / dwDecl_01W in FSkinned.cpp), with
-// identity world matrix. So the chunks write normal G-buffer data and get sun, hemi, point/spot lights,
-// SSAO and fog like any dynamic object, without new shaders or assets.
+// ("models\\model" + the class texture) compiled for one bone per vertex (SKIN_1, 36-byte vertex vertHW_1W /
+// dwDecl_01W in FSkinned.cpp), with identity world matrix: every chunk is one "bone". sbones_array holds the
+// chunk poses of this frame, sbones_array_prev those of the last one, exactly as CSkeletonX feeds its models, so
+// the motion vectors follow each chunk. (World-space vertices with SKIN_0 only carried the camera motion: TAA
+// blended fast chunks with the background for the first frames of a burst, they looked see-through.)
+// So the chunks write normal G-buffer data and get sun, hemi, point/spot lights, SSAO and fog like any dynamic
+// object, without new shaders or assets.
 //
 // Why not instancing: the only instanced path (detail objects) uses its own detail shaders (no bump, wave
-// constants, its own vertex format); hooking it would need new .vs files in every shader pack. At a few
-// thousand chunks x 24 vertices the CPU transform is ~0.2-0.4 ms and the upload ~1-3 MB per frame.
+// constants, its own vertex format); hooking it would need new .vs files in every shader pack. 2000 chunks =
+// ~28 draws, 6 constant rows per chunk and ~1.7 MB of vertices per frame.
 
 namespace
 {
@@ -50,7 +53,8 @@ IC u32 pack_dir(const Fvector& v)
 }
 
 // chunk mesh templates: jittered boxes and wedges in a unit cube, 6 faces x 4 vertices, flat shaded
-enum { VARIANTS = 8, TV = 24, TI = 36, BATCH = 512 };
+// BATCH: the stock skin.h has sbones_array[256 - 22] = 78 bones of 3 rows, and the row index is a byte (max 85 bones)
+enum { VARIANTS = 8, TV = 24, TI = 36, BATCH = 72 };
 struct STemplateVert
 {
 	Fvector p, n, t, b;
@@ -162,10 +166,10 @@ void ensure_shaders()
 		return;
 	s_shaders_version = ver;
 
-	// stock deferred model shader, compiled for the SKIN_0 vertex layout (see header comment)
+	// stock deferred model shader, compiled for one bone per vertex (see header comment)
 	const s32 prev_skinning = RImplementation.m_skinning;
 	const bool prev_hud = RImplementation.hud_loading;
-	RImplementation.shader_option_skinning(0);
+	RImplementation.shader_option_skinning(1);
 	RImplementation.hud_loading = false;
 	for (u32 m = 0; m < CLewdDebris::MAX_MATERIALS; ++m)
 	{
@@ -199,13 +203,6 @@ IC void quat_axes(const float* q, Fvector& ax, Fvector& ay, Fvector& az) // == L
 	az.set(2.f * (x * z + w * y), 2.f * (y * z - w * x), 1.f - 2.f * (x * x + y * y));
 }
 
-IC void rot(const Fvector& ax, const Fvector& ay, const Fvector& az, const Fvector& v, Fvector& o)
-{
-	o.x = ax.x * v.x + ay.x * v.y + az.x * v.z;
-	o.y = ax.y * v.x + ay.y * v.y + az.y * v.z;
-	o.z = ax.z * v.x + ay.z * v.y + az.z * v.z;
-}
-
 // a chunk the draw may use: finite, sane size and a unit-ish quaternion
 bool chunk_drawable(const SLewdDebrisChunk& c)
 {
@@ -215,42 +212,49 @@ bool chunk_drawable(const SLewdDebrisChunk& c)
 	return _valid(qq) && qq > 0.5f && qq < 1.5f;
 }
 
-// all 24 vertices collapsed onto one point: zero-area triangles, nothing rasterised, the batch layout
-// (24 verts / 36 indices per slot) stays intact
-void emit_degenerate(const Fvector& at, SDebrisVert* V, u16* I, u16 vbase)
+// one chunk pose as three constant rows (rotation + translation), the layout CSkeletonX::_Render writes
+void set_pose(R_constant* C, u32 bone, const Fvector& pos, const float* q)
+{
+	Fvector ax, ay, az;
+	quat_axes(q, ax, ay, az);
+	const u32 id = bone * 3;
+	RCache.set_ca(C, id + 0, ax.x, ay.x, az.x, pos.x);
+	RCache.set_ca(C, id + 1, ax.y, ay.y, az.y, pos.y);
+	RCache.set_ca(C, id + 2, ax.z, ay.z, az.z, pos.z);
+}
+
+// all 24 vertices collapsed onto one point (the chunk origin): zero-area triangles, nothing rasterised,
+// the batch layout (24 verts / 36 indices per slot) stays intact
+void emit_degenerate(SDebrisVert* V, u16* I, u16 vbase, u32 bone)
 {
 	for (int j = 0; j < TV; ++j)
 	{
 		SDebrisVert& o = V[j];
-		o.P[0] = at.x;
-		o.P[1] = at.y;
-		o.P[2] = at.z;
+		o.P[0] = o.P[1] = o.P[2] = 0.f;
 		o.P[3] = 1.f;
-		o.N = o.T = o.B = color_rgba(128, 255, 128, 0);
+		o.T = o.B = color_rgba(128, 255, 128, 0);
+		o.N = color_rgba(128, 255, 128, bone * 3);
 		o.tc[0] = o.tc[1] = 0.f;
 	}
 	for (int k = 0; k < TI; ++k)
 		I[k] = vbase;
 }
 
-// write one chunk: 24 vertices, 36 indices (local to the batch). Returns false (and writes a degenerate
-// slot) when any vertex comes out non-finite or farther from the chunk centre than the chunk can reach.
+// write one chunk: 24 vertices in chunk space (scaled, not rotated), 36 indices (local to the batch).
+// Returns false (and writes a degenerate slot) when any vertex comes out non-finite or farther from the chunk centre than the chunk can reach.
 bool emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float fade, SDebrisVert* V, u16* I,
-                u16 vbase, Fbox* bb)
+                u16 vbase, u32 bone, Fbox* bb)
 {
 	if (!chunk_drawable(c) || !_valid(fade))
 	{
-		const Fvector& at = _valid(c.pos) ? c.pos : Device.vCameraPosition;
-		emit_degenerate(at, V, I, vbase);
-		if (bb) bb->modify(at);
+		emit_degenerate(V, I, vbase, bone);
 		return false;
 	}
 	const STemplate& T = s_templates[c.seed % VARIANTS];
 	// template corners are within ~0.75 of the unit cube centre; any vertex beyond this is a bug
 	const float reach = c.size * _max(M.aspect.x, _max(M.aspect.y, M.aspect.z)) * 1.5f + 0.01f;
 	const float reach2 = reach * reach;
-	Fvector ax, ay, az;
-	quat_axes(c.q, ax, ay, az);
+	if (bb) bb->modify(c.pos);
 
 	const float s = c.size * fade;
 	const Fvector S = {M.aspect.x * s, M.aspect.y * s, M.aspect.z * s};
@@ -264,27 +268,20 @@ bool emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float f
 	for (int j = 0; j < TV; ++j)
 	{
 		const STemplateVert& tv = T.v[j];
-		Fvector p, n, t, b, tmp;
+		Fvector p, n, t, b;
 
-		tmp.set(tv.p.x * S.x, tv.p.y * S.y, tv.p.z * S.z);
-		rot(ax, ay, az, tmp, p);
+		p.set(tv.p.x * S.x, tv.p.y * S.y, tv.p.z * S.z);
 		if (!_valid(p) || p.square_magnitude() > reach2)
 		{
-			emit_degenerate(c.pos, V, I, vbase);
-			if (bb) bb->modify(c.pos);
+			emit_degenerate(V, I, vbase, bone);
 			return false;
 		}
-		p.add(c.pos);
-		if (bb) bb->modify(p);
 
-		tmp.set(tv.n.x * Si.x, tv.n.y * Si.y, tv.n.z * Si.z); // normal: inverse-transpose of the scale
-		rot(ax, ay, az, tmp, n);
+		n.set(tv.n.x * Si.x, tv.n.y * Si.y, tv.n.z * Si.z); // normal: inverse-transpose of the scale
 		n.normalize_safe();
-		tmp.set(tv.t.x * S.x, tv.t.y * S.y, tv.t.z * S.z);
-		rot(ax, ay, az, tmp, t);
+		t.set(tv.t.x * S.x, tv.t.y * S.y, tv.t.z * S.z);
 		t.normalize_safe();
-		tmp.set(tv.b.x * S.x, tv.b.y * S.y, tv.b.z * S.z);
-		rot(ax, ay, az, tmp, b);
+		b.set(tv.b.x * S.x, tv.b.y * S.y, tv.b.z * S.z);
 		b.normalize_safe();
 
 		SDebrisVert& o = V[j];
@@ -292,7 +289,7 @@ bool emit_chunk(const SLewdDebrisChunk& c, const SLewdDebrisMaterial& M, float f
 		o.P[1] = p.y;
 		o.P[2] = p.z;
 		o.P[3] = 1.f;
-		o.N = pack_dir(n);
+		o.N = pack_dir(n) | color_rgba(0, 0, 0, bone * 3); // alpha = first row of the chunk's bone
 		o.T = pack_dir(t);
 		o.B = pack_dir(b);
 		o.tc[0] = u0 + tv.u * uvs;
@@ -443,7 +440,7 @@ void lewd_debris_render()
 			for (u32 k = 0; k < nb; ++k)
 			{
 				const SLewdDebrisChunk& c = chunks[s_visible[first + k]];
-				if (emit_chunk(c, M, c.fade(fade_time), V + k * TV, I + k * TI, u16(k * TV), dbg ? &bb : nullptr))
+				if (emit_chunk(c, M, c.fade(fade_time), V + k * TV, I + k * TI, u16(k * TV), k, dbg ? &bb : nullptr))
 					++s_stat_drawn;
 				else
 					++s_stat_rejected;
@@ -465,10 +462,27 @@ void lewd_debris_render()
 			{
 				RCache.set_Element(E, pass);
 				RCache.set_Geometry(s_geom);
-				RCache.set_xform_world(Fidentity); // vertices are already in world space
+				RCache.set_xform_world(Fidentity); // the bones are world poses
+				R_constant* bones = RCache.get_c("sbones_array");
+				if (!bones)
+				{
+					static bool told = false;
+					if (!told) Msg("! LEWD DEBRIS: shader %s has no sbones_array, chunks not drawn", M.shader);
+					told = true;
+					continue;
+				}
+				const bool motion = RImplementation.o.ssfx_motionvectors && !(skip & 4);
+				R_constant* bones_prev = motion ? RCache.get_c("sbones_array_prev") : nullptr;
+				for (u32 k = 0; k < nb; ++k)
+				{
+					const SLewdDebrisChunk& c = chunks[s_visible[first + k]];
+					set_pose(bones, k, c.pos, c.q);
+					if (bones_prev)
+						set_pose(bones_prev, k, c.prev_pos, c.prev_q);
+				}
 				if (skip & 16)
 					RCache.set_Stencil(FALSE);
-				if (RImplementation.o.ssfx_motionvectors && !(skip & 4))
+				if (motion)
 				{
 					RCache.set_xform_world_prev(Fidentity);
 					Fmatrix wvp_prev;

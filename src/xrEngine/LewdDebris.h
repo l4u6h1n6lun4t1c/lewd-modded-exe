@@ -13,6 +13,8 @@ struct SLewdDebrisChunk
 	Fvector vel;
 	Fvector avel;       // angular velocity, rad/s (world axis)
 	float q[4];         // orientation quaternion x, y, z, w
+	Fvector prev_pos;   // pose drawn in the previous frame (motion vectors: TAA, motion blur)
+	float prev_q[4];
 	Fvector plane_n;    // last known support plane (from the down ray)
 	float plane_d;      // plane: dot(plane_n, p) + plane_d = 0
 	float size;         // chunk edge length, m (before the material aspect)

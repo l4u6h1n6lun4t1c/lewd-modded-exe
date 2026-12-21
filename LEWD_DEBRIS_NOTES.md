@@ -20,7 +20,7 @@ Only the R4 (DX11) renderer draws chunks. On R1-R3 the simulation runs but nothi
 
 ## Simulation (main thread)
 
-Per chunk (88 bytes): pos, vel, angular velocity, orientation quaternion, support plane, size, age, life,
+Per chunk (116 bytes): pos, vel, angular velocity, orientation quaternion, pose of the last frame, support plane, size, age, life,
 seed (mesh variant + uv offset), material, flags (plane / sleep / contact), sleep counter.
 
 Each frame (`IGame_Level::OnFrame`, dt = `Device.fTimeDelta`, 0 while paused):
@@ -54,10 +54,10 @@ vehicles, NPCs) are not collided: chunks fly through them. That is by design (ch
 
 ## Rendering (R4)
 
-Chosen: **CPU pre-transformed geometry in the shared dynamic VB/IB (`RCache.Vertex` / `RCache.Index`), drawn
+Chosen: **chunk-local geometry, one bone per chunk (SKIN_1), in the shared dynamic VB/IB (`RCache.Vertex` / `RCache.Index`), drawn
 with the stock deferred model shader** inside the G-buffer pass, right after the detail objects.
 
-- shader: `models\model` + the class texture, compiled with `m_skinning = 0`, i.e. the exact vertex layout
+- shader: `models\model` + the class texture, compiled with `m_skinning = 1`, i.e. the exact vertex layout
   of every rigid single-bone model (36-byte `vertHW_1W`, `dwDecl_01W` in FSkinned.cpp). World matrix =
   identity. So chunks write normal G-buffer data and get sun + shadows *received*, hemi, point/spot lights,
   SSAO, fog, bump maps - no new shaders, works with any shader pack that renders vanilla physics props.
@@ -68,10 +68,11 @@ with the stock deferred model shader** inside the G-buffer pass, right after the
   1 x 0.08 x 0.8, metal = plates, brick/concrete = lumps). UVs = a chunk-sized window of the texture at a
   per-chunk random offset (`tile` = metres per texture repeat).
 - culling: draw distance (`lewd_debris_draw_dist`, 150 m) + frustum sphere test per chunk.
-- batches: per material, up to 512 chunks per draw (442 KB VB + 36 KB IB per lock, the shared DVB is 4 MB).
+- batches: per material, up to 72 chunks per draw (one bone per chunk, the stock `sbones_array` holds 78).
 - cull mode NONE while drawing (winding of the procedural meshes does not matter), restored to CCW after.
-- motion vectors (SSS `ssfx_motionvectors`): world prev = identity, `m_wvp_prev` = P_prev * V_prev, so
-  moving chunks write zero object motion (only camera motion). Slight TAA/motion blur smear on fast chunks.
+- motion vectors (SSS `ssfx_motionvectors`): each chunk's pose of the last frame goes into `sbones_array_prev`,
+  as CSkeletonX does (before 2026-12-21 only the camera motion was in them: fast chunks looked see-through with TAA);
+  world prev = identity, `m_wvp_prev` = P_prev * V_prev.
 
 Why not instancing: the only instanced path in this renderer is the detail-object one (grass), which uses
 its own detail shaders and constant arrays (no bump, wind wave, own vertex format). Reusing it would need
@@ -92,7 +93,7 @@ hide this well; add later if needed.
 | sleeping chunks | age + life check only, ~0 |
 | vertex build, 1000 visible chunks (24 verts each, 3 normalizes per vertex) | ~0.2-0.4 ms CPU |
 | upload, 1000 visible chunks | 864 KB VB + 72 KB IB |
-| draw calls | materials-in-view x ceil(visible / 512): typically 1-4, 2000 brick chunks = 4 |
+| draw calls | materials-in-view x ceil(visible / 72): 2000 brick chunks = 28 |
 | GPU | 12 tris per chunk, 24 K tris per 2000 chunks: negligible in the G-buffer pass |
 
 The first burst of a material compiles/loads its shader + texture (one hitch, like a first model load).
@@ -210,8 +211,8 @@ burst beyond the budget kills old chunks first.
   states (stencil ref 0x01 like every deferred model). Cull mode is forced NONE after `set_Element` and
   reset to CCW at the end; world matrix reset to identity. If a shader pack's `models\model` HQ element uses
   tessellation, `RCache.Render` handles the patch topology as for any model.
-- **SKIN_0 assumption**: the `deffer_model*_0` vertex shader variant must accept the `dwDecl_01W` layout.
-  True for vanilla/SSS (every rigid prop uses it). A shader pack that removed `SKIN_0` would show the stub.
+- **SKIN_1 assumption**: the `deffer_model*` vertex shader variant must accept the `dwDecl_01W` layout.
+  True for vanilla/SSS (models with several rigid bones use it). A shader pack that removed `SKIN_1` would show the stub.
 - **Lighting**: constant hemi/sun per chunk, no light track. Indoor debris under a roof is as bright as
   outdoor (sun shadow maps still darken it if sun shadows reach there). Tune `lewd_debris_hemi`.
 - **Normal/tangent convention**: packed exactly like `vertHW_1W::set`; T = du direction, B = dv direction per

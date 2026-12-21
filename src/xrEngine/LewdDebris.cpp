@@ -507,6 +507,14 @@ void CLewdDebris::Update(float dt)
 				spawn(b);
 	}
 
+	// the pose drawn last frame, for the motion vectors. Before the early out: a paused or sleeping chunk has no
+	// motion. A new chunk starts from its spawn pose, so its first frame already has the right motion.
+	for (SLewdDebrisChunk& c : m_chunks)
+	{
+		c.prev_pos.set(c.pos);
+		CopyMemory(c.prev_q, c.q, sizeof(c.q));
+	}
+
 	if (m_chunks.empty() || !g_pGameLevel || !_valid(dt) || dt <= 0.f)
 		return;
 
