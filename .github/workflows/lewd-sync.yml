@@ -47,6 +47,11 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         FORCE: ${{ inputs.force || false }}
+        # Upstream keeps a few files in Git LFS (streamline SDK, since 2026.12.19). Their
+        # objects live only in upstream's LFS storage, so checking them out here fails
+        # ("smudge filter lfs failed"). The rebase only needs the pointer files; the build
+        # fetches the real files from upstream.
+        GIT_LFS_SKIP_SMUDGE: "1"
       run: |
         set -euo pipefail
         git config user.name "lewd-sync[bot]"
@@ -65,10 +70,16 @@ jobs:
         fi
 
         old=$(git rev-parse HEAD)
-        if ! git rebase "refs/tags/$latest"; then
+        if ! git rebase "refs/tags/$latest" > rebase.log 2>&1; then
+          cat rebase.log
           files=$(git diff --name-only --diff-filter=U | sed 's/^/- `/; s/$/`/')
           patch=$(git log -1 --format='%h %s' REBASE_HEAD 2>/dev/null || echo unknown)
-          git rebase --abort
+          git rebase --abort || true
+          if [ -z "$files" ]; then
+            # Not a patch conflict: the rebase itself failed. Fail the run so it shows red.
+            echo "::error::git rebase onto $latest failed without a conflict, see the log above"
+            exit 1
+          fi
           title="Upstream $latest conflicts with the LEWD patches"
           if ! gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[].number' | grep -q .; then
             printf '%s\n' \
