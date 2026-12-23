@@ -147,6 +147,17 @@ jobs:
         submodules: recursive
         persist-credentials: false
 
+    - name: Fetch Git LFS files from upstream
+      # Upstream keeps a few build inputs in Git LFS (streamline SDK lib, since 2026.12.19).
+      # This repo's LFS storage doesn't have them, so take them from upstream's (public).
+      shell: bash
+      run: |
+        if git lfs ls-files | grep -q .; then
+          git config lfs.url "$UPSTREAM_URL/info/lfs"
+          git lfs pull
+          git lfs ls-files
+        fi
+
     - uses: microsoft/setup-msbuild@v3
       with:
         vs-version: ${{ needs.prepare.outputs.vs_version }}
@@ -195,7 +206,9 @@ jobs:
     - uses: actions/checkout@v4
       with:
         ref: ${{ needs.prepare.outputs.sha }}
-        sparse-checkout: License.txt
+        sparse-checkout: |
+          License.txt
+          src/lib/
         sparse-checkout-cone-mode: false
         persist-credentials: false
         path: src
@@ -211,6 +224,9 @@ jobs:
         cp art/exe_*/*.exe pkg/bin/
         cp art/gamedata/*.db0 pkg/db/mods/
         cp src/License.txt pkg/
+        # MT builds (upstream 2026.12.19+) need the runtime libraries (DLSS/Streamline)
+        # next to the exes, like upstream's own release zip.
+        if [ -d src/src/lib ]; then cp -a src/src/lib/. pkg/bin/; fi
         python3 - <<'EOF'
         import hashlib, json, os, pathlib
         pkg = pathlib.Path("pkg")
