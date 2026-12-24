@@ -210,6 +210,7 @@ private:
 	void RemoveActiveWeaponCollision();
 	void bone_chain_disable(u16 bone, u16 r_bone, IKinematics& K);
 	void bone_fix_clear();
+	void drop_weapon_collision_for_new_shell();
 	void EndActivateFreeShell(CObject* who, const Fvector& inital_entity_position, const Fvector& dp,
 	                          const Fvector& velocity);
 	void KillHit(SHit& H);

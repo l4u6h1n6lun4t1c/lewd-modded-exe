@@ -11,7 +11,7 @@ struct anim_bone_fix
 	anim_bone_fix();
 	~anim_bone_fix();
 	static void _BCL callback(CBoneInstance* BI);
-	void fix(u16 bone_id, IKinematics& K);
+	bool fix(u16 bone_id, IKinematics& K); // false = not fixed: the parent transform can not be inverted
 	void refix();
 	void release();
 	void deinit();
