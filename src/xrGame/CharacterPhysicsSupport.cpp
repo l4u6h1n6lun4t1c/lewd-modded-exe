@@ -1152,8 +1152,15 @@ void CCharacterPhysicsSupport::bone_chain_disable(u16 bone, u16 r_bone, IKinemat
 		CBoneData& bd = K.LL_GetData(bid);
 		if (K.LL_GetBoneInstance(bid).callback() != anim_bone_fix::callback)
 		{
-			m_weapon_bone_fixes.push_back(xr_new<anim_bone_fix>());
-			m_weapon_bone_fixes.back()->fix(bid, K);
+			anim_bone_fix* fix = xr_new<anim_bone_fix>();
+			if (fix->fix(bid, K))
+				m_weapon_bone_fixes.push_back(fix);
+			else
+			{
+				xr_delete(fix);
+				Msg("* LEWD bone fix guard: [%s] id %d, bone [%s] skipped, its parent is hidden or not valid",
+				    m_EntityAlife.cName().c_str(), m_EntityAlife.ID(), bd.name.c_str());
+			}
 		}
 		bid = bd.GetParentID();
 
@@ -1497,6 +1504,35 @@ void CCharacterPhysicsSupport::end_death_motion_for_new_shell()
 	destroy_imotion(); // drops a motion with a foreign shell first, so nothing freed is touched
 }
 
+// LEWD: the weapon's collision geoms belong to the shell that is deleted next, and the bone fixes to its pose.
+// RemoveActiveWeaponCollision can not be used here: it moves the weapon's own shell, which a held weapon does not have.
+// The saved bones are not touched either: after a visual change they belong to the old, already deleted model.
+void CCharacterPhysicsSupport::drop_weapon_collision_for_new_shell()
+{
+	IKinematics* K = m_EntityAlife.Visual() ? m_EntityAlife.Visual()->dcast_PKinematics() : NULL;
+	if (K)
+	{
+		for (u16 i = 0, count = K->LL_BoneCount(); i < count; ++i)
+		{
+			CBoneInstance& bi = K->LL_GetBoneInstance(i);
+			if (bi.callback() == anim_bone_fix::callback)
+				bi.reset_callback();
+		}
+	}
+
+	for (anim_bone_fix*& fix : m_weapon_bone_fixes)
+	{
+		fix->bone = NULL;
+		fix->parent = NULL;
+		xr_delete(fix);
+	}
+	m_weapon_bone_fixes.clear();
+
+	m_weapon_geoms.clear(); // deleted with the old shell
+	m_weapon_attach_bone = 0;
+	m_active_item_obj = 0;
+}
+
 void CCharacterPhysicsSupport::RecreateSkeleton()
 {
 	if (!m_physics_skeleton && !m_pPhysicsShell) return;
@@ -1508,6 +1544,7 @@ void CCharacterPhysicsSupport::RecreateSkeleton()
 	if (m_pPhysicsShell)
 	{
 		VERIFY(m_eType!=etStalker);
+		drop_weapon_collision_for_new_shell();
 		if (m_physics_skeleton)
 		{
 			m_EntityAlife.processing_deactivate();
