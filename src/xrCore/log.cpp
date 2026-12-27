@@ -158,6 +158,10 @@ void xrLogger::Msg(LPCSTR Msg, va_list argList)
 	SimpleMessage(formattedMessage, MsgSize);
 }
 
+// LEWD diag: thread id + tick of the current printer / data-lock holder, kept in the data segment so a hang
+// minidump (no heap) shows who owns the logger locks
+extern "C" { volatile unsigned long lewd_log_print_owner = 0, lewd_log_print_tick = 0, lewd_log_data_owner = 0; }
+
 void xrLogger::PauseLogging()
 {
 	ResetEvent(hLogThread);
@@ -171,7 +175,12 @@ void xrLogger::UnpauseLogging()
 		// as a fallback for a record queued just after that printer saw an empty queue
 		xrCriticalSectionTryGuard printer(&logPrintGuard);
 		if (printer.owns_lock())
+		{
+			const unsigned long prev = lewd_log_print_owner; // same thread may re-enter from a log callback
+			lewd_log_print_owner = GetCurrentThreadId(); lewd_log_print_tick = GetTickCount();
 			InternalPrintAllRecords();
+			lewd_log_print_owner = prev;
+		}
 		else
 			SetEvent(hLogThread);
 	}
@@ -208,11 +217,13 @@ void xrLogger::SimpleMessage(LPCSTR Message, u32 MessageSize /*= 0*/)
 	bool queued = false;
 	{
 		xrCriticalSectionGuard guard(&logDataGuard);
+		lewd_log_data_owner = GetCurrentThreadId();
 		if (bIsAlive)
 		{
 			logData->emplace(LogRecord(msgToLog.c_str(), (u32)msgToLog.size()));
 			queued = true;
 		}
+		lewd_log_data_owner = 0;
 	}
 	// LEWD: print outside logDataGuard. In immediate mode (autotest) printing writes the file and runs the log
 	// callbacks (console, stats); doing that under logDataGuard let any blocked callback freeze every thread that logs
@@ -463,7 +474,9 @@ void xrLogger::LogThreadEntry()
 			PROF_EVENT("Log Frame", PROF_CAT(IO));
 			{
 				xrCriticalSectionGuard printer(&logPrintGuard); // LEWD: same single-printer rule as immediate mode
+				lewd_log_print_owner = GetCurrentThreadId(); lewd_log_print_tick = GetTickCount();
 				InternalPrintAllRecords();
+				lewd_log_print_owner = 0;
 			}
 			PauseLogging();
 			FlushLogIfRequestedLambda();
