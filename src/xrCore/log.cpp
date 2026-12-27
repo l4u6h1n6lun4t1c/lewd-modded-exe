@@ -386,6 +386,27 @@ void xrLogger::InternalPrintRecord()
 
 	xr_vector<xr_string> LogLines = theRecord.Message.Split('\n');
 
+	// LEWD: a single line longer than the 4096-byte line buffer below made xr_strconcat call Debug.fatal on the printing
+	// thread (log thread, or any thread in -lewd_autotest immediate mode) while it held the logger locks: the log died
+	// or the game froze (Winter test 40/40b: Lua log() of an ~8 KB line). Cut such lines into pieces that fit.
+	{
+		const size_t maxPiece = sizeof(string4096) - 256 - 1; // leave room for the time-of-day prefix
+		bool tooLong = false;
+		for (const xr_string& line : LogLines)
+			if (line.size() > maxPiece) { tooLong = true; break; }
+		if (tooLong)
+		{
+			xr_vector<xr_string> cut;
+			for (const xr_string& line : LogLines)
+			{
+				if (line.size() <= maxPiece) { cut.push_back(line); continue; }
+				for (size_t pos = 0; pos < line.size(); pos += maxPiece)
+					cut.push_back(xr_string(line.c_str() + pos, (u32)std::min(maxPiece, line.size() - pos)));
+			}
+			LogLines.swap(cut);
+		}
+	}
+
 	string256 TimeOfDay = {};
 
 	PROF_EVENT("Log: Apply Messages", PROF_CAT(IO))
