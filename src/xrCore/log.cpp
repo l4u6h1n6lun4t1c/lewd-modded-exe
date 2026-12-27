@@ -165,10 +165,18 @@ void xrLogger::PauseLogging()
 
 void xrLogger::UnpauseLogging()
 {
-    if (bImmediateMode)
-        InternalPrintAllRecords();
-    else
-	    SetEvent(hLogThread);
+	if (bImmediateMode)
+	{
+		// LEWD: another thread already printing drains the queue; never wait for it here, and wake the log thread
+		// as a fallback for a record queued just after that printer saw an empty queue
+		xrCriticalSectionTryGuard printer(&logPrintGuard);
+		if (printer.owns_lock())
+			InternalPrintAllRecords();
+		else
+			SetEvent(hLogThread);
+	}
+	else
+		SetEvent(hLogThread);
 }
 
 void xrLogger::SimpleMessage(LPCSTR Message, u32 MessageSize /*= 0*/)
@@ -197,13 +205,21 @@ void xrLogger::SimpleMessage(LPCSTR Message, u32 MessageSize /*= 0*/)
 		msgToLog = c + "[" + timeInHMSMMM() + "] " + t;
 	}
 
-	xrCriticalSectionGuard guard(&logDataGuard);
-	if (bIsAlive)
+	bool queued = false;
 	{
-		logData->emplace(LogRecord(msgToLog.c_str(), (u32)msgToLog.size()));
-		UnpauseLogging();
+		xrCriticalSectionGuard guard(&logDataGuard);
+		if (bIsAlive)
+		{
+			logData->emplace(LogRecord(msgToLog.c_str(), (u32)msgToLog.size()));
+			queued = true;
+		}
 	}
-	
+	// LEWD: print outside logDataGuard. In immediate mode (autotest) printing writes the file and runs the log
+	// callbacks (console, stats); doing that under logDataGuard let any blocked callback freeze every thread that logs
+	// (Winter test 40 hang dump, 2026-12-27).
+	if (queued)
+		UnpauseLogging();
+
 }
 
 void xrLogger::OpenLogFile()
@@ -292,7 +308,10 @@ void xrLogger::InternalCloseLog()
 	SimpleMessage("[xrLogger] InternalCloseLog called, terminating thread");
 	bIsAlive = false;
 
-	InternalPrintAllRecords();
+	{
+		xrCriticalSectionGuard printer(&logPrintGuard);
+		InternalPrintAllRecords();
+	}
 	InternalFlushLog();
 
 	IWriter* tempCopy = (IWriter*)logFile;
@@ -442,7 +461,10 @@ void xrLogger::LogThreadEntry()
 		WaitForSingleObject(hLogThread, INFINITE);
 		{
 			PROF_EVENT("Log Frame", PROF_CAT(IO));
-			InternalPrintAllRecords();
+			{
+				xrCriticalSectionGuard printer(&logPrintGuard); // LEWD: same single-printer rule as immediate mode
+				InternalPrintAllRecords();
+			}
 			PauseLogging();
 			FlushLogIfRequestedLambda();
 		}

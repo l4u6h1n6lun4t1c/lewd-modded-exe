@@ -70,6 +70,7 @@ private:
 	xrCriticalSection logDataGuard;
 	xrCriticalSection logCallbackGuard;
 	xrCriticalSection logFlushGuard;
+	xrCriticalSection logPrintGuard; // LEWD: one printer at a time; logDataGuard is never held while printing
 	bool bFastDebugLog;
 
 	std::atomic_bool bFlushRequested;
