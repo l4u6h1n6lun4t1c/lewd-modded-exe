@@ -250,6 +250,10 @@ void CBulletManager::Clear()
 	xrCriticalSectionGuard guard(&m_Lock);
 	m_Bullets.clear();
 	m_Events.clear();
+	{
+		std::lock_guard<std::mutex> lk(m_LuaHitsLock);
+		m_LuaHits.clear();
+	}
 }
 
 void CBulletManager::AddBullet(const Fvector& position,
@@ -1236,9 +1240,34 @@ void __stdcall CBulletManager::net_Relcase(CObject* object)
     );
 }
 
+// LEWD t81: bullet_on_hit Lua callbacks queued by ObjectHit (worker thread), called here on the main thread.
+// The hit object is looked up again by id; gone or being destroyed -> nil, like a static hit.
+void CBulletManager::DispatchLuaObjectHits()
+{
+	xr_vector<SLuaObjectHit> hits;
+	{
+		std::lock_guard<std::mutex> lk(m_LuaHitsLock);
+		if (m_LuaHits.empty()) return;
+		hits.swap(m_LuaHits);
+	}
+	::luabind::functor<void> funct;
+	if (!ai().script_engine().functor("_g.CBulletManager__ObjectHit", funct)) return;
+	for (SLuaObjectHit& h : hits)
+	{
+		CGameObject* go = nullptr;
+		if (h.obj_id != u16(-1))
+		{
+			go = smart_cast<CGameObject*>(Level().Objects.net_Find(h.obj_id));
+			if (go && go->getDestroy()) go = nullptr;
+		}
+		funct(h.section.c_str(), go ? go->lua_game_object() : nullptr, h.point, h.dir, h.material.c_str(), h.speed, h.weapon_id);
+	}
+}
+
 void CBulletManager::CommitEvents() // @ the start of frame
 {
 	PROF_EVENT("CBulletManager::CommitEvents", PROF_CAT(Physics));
+	DispatchLuaObjectHits();
 	if (m_Events.size() > 1000)
 		Msg("! too many bullets during single frame: %d", m_Events.size());
 
