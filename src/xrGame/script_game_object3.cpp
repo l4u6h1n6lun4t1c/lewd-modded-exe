@@ -2726,10 +2726,10 @@ float CScriptGameObject::GetLuminocity()
 // away gets those from the scheduler alone. A prepared piece put in place from far off stayed invisible until its turn came.
 static void lewd_spatial_follow(CObject& O)
 {
-	if (O.H_Parent() || !O.spatial.node_ptr || !O.Visual()) return;
+	if (O.H_Parent() || !O.SpatialComponent || !O.SpatialComponent->spatial.node_ptr || !O.Visual()) return;
 	Fvector c;
 	O.Center(c);
-	if (c.distance_to_sqr(O.spatial.sphere.P) < 0.25f) return;
+	if (c.distance_to_sqr(O.SpatialComponent->spatial.sphere.P) < 0.25f) return;
 	O.spatial_move();
 	O.MakeMeCrow();
 }
@@ -2745,8 +2745,8 @@ LPCSTR CScriptGameObject::LewdDrawState()
 	IRender_Sector* cam = ::Render->detectSector(Device.vCameraPosition);
 	IRender_Sector* now = ::Render->detectSector(c);
 	xr_sprintf(buf, "tree %.1f m off, node %d, vis %d, sector %s/%s, hom ago %d next %d, cam %.0f m",
-		c.distance_to(O.spatial.sphere.P), O.spatial.node_ptr ? 1 : 0, O.getVisible() ? 1 : 0,
-		!O.spatial.sector ? "none" : O.spatial.sector == cam ? "cam" : "other", !now ? "none" : now == cam ? "cam" : "other",
+		c.distance_to(O.SpatialComponent->spatial.sphere.P), O.SpatialComponent->spatial.node_ptr ? 1 : 0, O.getVisible() ? 1 : 0,
+		!O.SpatialComponent->spatial.sector ? "none" : O.SpatialComponent->spatial.sector == cam ? "cam" : "other", !now ? "none" : now == cam ? "cam" : "other",
 		int(Device.dwFrame - v.hom_tested), int(v.hom_frame) - int(Device.dwFrame), c.distance_to(Device.vCameraPosition));
 	return buf;
 }
