@@ -82,7 +82,7 @@ static IC bool lewd_occl_skip_static(const dxRender_Visual* v)
 static IC bool lewd_occl_skip_dynamic(IRenderable* O, const dxRender_Visual* v, const Fvector& center, const Fmatrix* xform)
 {
 	const SLewdCamOcclusion& o = g_lewd_cam_occlusion;
-	if (!o.dynamic || !O || !O->renderable.lewd_occl_fade)
+	if (!o.dynamic || !O || !O->lewd_occl_fade)
 		return false;
 	const bool hit = lewd_cam_occlusion_hit(center, v->vis.sphere.R) && lewd_cam_occlusion_hit_box(v->vis.box, xform);
 	return lewd_cam_occlusion_hold(v, hit);

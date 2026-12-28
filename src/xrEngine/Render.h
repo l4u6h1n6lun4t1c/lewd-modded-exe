@@ -34,7 +34,7 @@ struct SLewdCamOcclusion
 	Fvector target = {0.f, 0.f, 0.f}; // world point the camera looks at (vehicle centre), updated per frame
 	float radius = 1.25f;             // capsule radius, m
 	float static_radius_max = 0.f;    // non-tree static leaves with sphere radius <= this are skipped too (0 = trees only)
-	bool dynamic = true;              // skip dynamic renderables flagged renderable.lewd_occl_fade (physic objects)
+	bool dynamic = true;              // skip dynamic renderables flagged lewd_occl_fade (physic objects)
 	float target_clear = 1.5f;        // the last metres before the target are kept, so ground right at the vehicle stays
 	int hold_ms = 400;                // t72: a leaf / object stays cut this long after its last hit (no per-frame pop / flicker)
 };
