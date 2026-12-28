@@ -598,7 +598,6 @@ bool CKinematics::LL_SetBoneRotation(u16 bone_id, const Fvector& hpb, bool local
 	if (bone_id >= LL_BoneCount() || bone_id >= 64 || !_valid(hpb))
 		return false;
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
-	xrCriticalSectionGuard guard2(&UCalc_Mutex2); // monolith: Bone_Calculate / Bone_GetAnimPos run CLBone under UCalc_Mutex2 (lock order Mutex -> Mutex2 as in CalculateBones)
 	SBoneRotOverride* slot = nullptr;
 	for (SBoneRotOverride& o : m_rot_overrides)
 		if (o.bone_id == bone_id) { slot = &o; break; }
@@ -621,7 +620,6 @@ bool CKinematics::LL_ResetBoneRotation(u16 bone_id)
 	if (bone_id >= 64)
 		return false;
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
-	xrCriticalSectionGuard guard2(&UCalc_Mutex2); // monolith: Bone_Calculate / Bone_GetAnimPos run CLBone under UCalc_Mutex2 (lock order Mutex -> Mutex2 as in CalculateBones)
 	for (auto it = m_rot_overrides.begin(); it != m_rot_overrides.end(); ++it)
 	{
 		if (it->bone_id != bone_id)
@@ -637,7 +635,6 @@ bool CKinematics::LL_ResetBoneRotation(u16 bone_id)
 void CKinematics::LL_ClearBoneRotations()
 {
 	xrCriticalSectionGuard guard(&UCalc_Mutex);
-	xrCriticalSectionGuard guard2(&UCalc_Mutex2); // monolith: Bone_Calculate / Bone_GetAnimPos run CLBone under UCalc_Mutex2 (lock order Mutex -> Mutex2 as in CalculateBones)
 	if (m_rot_overrides.empty())
 		return;
 	m_rot_overrides.clear();
