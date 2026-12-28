@@ -158,17 +158,17 @@ void CCar::crew_apply_hidden(SCrewSeat& s, CAI_Stalker* npc, bool hide)
 		return;
 	if (hide)
 	{
-		s.was_visible_for_ai = !!(npc->spatial.type & STYPE_VISIBLEFORAI);
+		s.was_visible_for_ai = !!(npc->SpatialComponent->spatial.type & STYPE_VISIBLEFORAI);
 		npc->setVisible(FALSE);
 		npc->setEnabled(FALSE); // not collideable: bullets and blast rays pass
-		npc->spatial.type &= ~STYPE_VISIBLEFORAI;
+		npc->SpatialComponent->spatial.type &= ~STYPE_VISIBLEFORAI;
 	}
 	else
 	{
 		npc->setVisible(TRUE);
 		npc->setEnabled(TRUE);
 		if (s.was_visible_for_ai)
-			npc->spatial.type |= STYPE_VISIBLEFORAI;
+			npc->SpatialComponent->spatial.type |= STYPE_VISIBLEFORAI;
 	}
 	s.hidden_applied = hide;
 }
