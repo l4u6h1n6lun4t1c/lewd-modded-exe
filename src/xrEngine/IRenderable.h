@@ -24,10 +24,11 @@ public:
 		u32 bus_mask = 0;
 		// own values on shader bus obj_ lanes, null while it has none
 		ShaderBus::object_values* bus_values = nullptr;
-		// LEWD B12: may be left out of the main pass by the camera occlusion fade (set by physic objects)
-		bool lewd_occl_fade = false;
 	} renderable;
 	static_assert(sizeof(renderable) == 96, "renderable grew");
+	// LEWD B12: may be left out of the main pass by the camera occlusion fade (set by physic objects).
+	// Kept outside `renderable`, whose size upstream pins at 96 bytes.
+	bool lewd_occl_fade = false;
 
 public:
 	IRenderable();
