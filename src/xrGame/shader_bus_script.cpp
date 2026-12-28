@@ -1077,14 +1077,14 @@ void lewd_set_visual_tint(CScriptGameObject* obj, float r, float g, float b, flo
 	clamp(g, 0.f, 4.f);
 	clamp(b, 0.f, 4.f);
 	clamp(a_char, 0.f, 1.f);
-	ShaderBus::set_object(lewd_tint_token(), bus_renderable(obj), 1.f - r, 1.f - g, 1.f - b, a_char);
+	ShaderBus::set_object(lewd_tint_token(), static_cast<IRenderable*>(&obj->object()), 1.f - r, 1.f - g, 1.f - b, a_char);
 }
 
 void lewd_clear_visual_tint(CScriptGameObject* obj)
 {
 	if (!obj)
 		return;
-	ShaderBus::clear_object(lewd_tint_token(), bus_renderable(obj));
+	ShaderBus::clear_object(lewd_tint_token(), static_cast<IRenderable*>(&obj->object()));
 }
 
 void shader_bus_registrator::script_register(lua_State* L)
