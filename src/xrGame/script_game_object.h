@@ -298,6 +298,7 @@ public:
 
 	CScriptEntityAction* GetCurrentAction() const;
 	void AddAction(const CScriptEntityAction* tpEntityAction, bool bHighPriority = false);
+	void AddAction_impl(const CScriptEntityAction* tpEntityAction, bool bHighPriority); // LEWD DIAG
 	void ResetActionQueue();
 	// Actor only
 	void SetActorPosition(Fvector pos, bool bskip_collision_correct = false, bool bkeep_speed = false);	// momopate: allow movespeed to be kept if bskip_collision_correct == true

@@ -173,8 +173,12 @@ bool CScriptEntity::CheckTypeVisibility(const char* section_name)
 	return (false);
 }
 
+static volatile long g_lewd_diag_marks = 0;
+#define LEWD_DIAG_MARK(...) do { if (InterlockedIncrement(&g_lewd_diag_marks) <= 400) { Msg(__VA_ARGS__); xrLogger::FlushLog(); } } while (0)
+
 void CScriptEntity::AddAction(const CScriptEntityAction* tpEntityAction, bool bHighPriority)
 {
+	LEWD_DIAG_MARK("* LEWD_DIAG SE::AddAction [%s] queue %u init %d", object().cName().c_str(), (u32)m_tpActionQueue.size(), (int)m_initialized);
 	bool empty = m_tpActionQueue.empty();
 	if (!bHighPriority || m_tpActionQueue.empty())
 		m_tpActionQueue.push_back(xr_new<CScriptEntityAction>(*tpEntityAction));
@@ -188,8 +192,10 @@ void CScriptEntity::AddAction(const CScriptEntityAction* tpEntityAction, bool bH
 		m_tpActionQueue.insert(m_tpActionQueue.begin(), xr_new<CScriptEntityAction>(*tpEntityAction));
 	}
 
+	LEWD_DIAG_MARK("* LEWD_DIAG SE::AddAction queued");
 	if (empty && m_initialized)
 		ProcessScripts();
+	LEWD_DIAG_MARK("* LEWD_DIAG SE::AddAction done");
 }
 
 CScriptEntityAction* CScriptEntity::GetCurrentAction()
@@ -287,6 +293,7 @@ void CScriptEntity::ProcessScripts()
 		//			Msg			("%6d Processing action : %s",Device.dwTimeGlobal,*l_tpEntityAction->m_tAnimationAction.m_caAnimationToPlay);
 #endif
 
+		LEWD_DIAG_MARK("* LEWD_DIAG PS loop [%s]", object().cName().c_str());
 		if (m_tpCurrentEntityAction != l_tpEntityAction)
 			l_tpEntityAction->initialize();
 
@@ -334,30 +341,36 @@ void CScriptEntity::ProcessScripts()
 	{
 		bool l_bCompleted;
 		l_bCompleted = l_tpEntityAction->m_tWatchAction.m_bCompleted;
+		LEWD_DIAG_MARK("* LEWD_DIAG PS watch");
 		bfAssignWatch(l_tpEntityAction);
 		if (l_tpEntityAction->m_tWatchAction.m_bCompleted && !l_bCompleted)
 			object().callback(GameObject::eActionTypeWatch)(object().lua_game_object(), u32(eActionTypeWatch));
 
 		l_bCompleted = l_tpEntityAction->m_tAnimationAction.m_bCompleted;
+		LEWD_DIAG_MARK("* LEWD_DIAG PS anim");
 		bfAssignAnimation(l_tpEntityAction);
 
 		l_bCompleted = l_tpEntityAction->m_tSoundAction.m_bCompleted;
+		LEWD_DIAG_MARK("* LEWD_DIAG PS sound");
 		bfAssignSound(l_tpEntityAction);
 		if (l_tpEntityAction->m_tSoundAction.m_bCompleted && !l_bCompleted)
 			object().callback(GameObject::eActionTypeSound)(object().lua_game_object(), u32(eActionTypeSound));
 
 
 		l_bCompleted = l_tpEntityAction->m_tParticleAction.m_bCompleted;
+		LEWD_DIAG_MARK("* LEWD_DIAG PS particles");
 		bfAssignParticles(l_tpEntityAction);
 		if (l_tpEntityAction->m_tParticleAction.m_bCompleted && !l_bCompleted)
 			object().callback(GameObject::eActionTypeParticle)(object().lua_game_object(), u32(eActionTypeParticle));
 
 		l_bCompleted = l_tpEntityAction->m_tObjectAction.m_bCompleted;
+		LEWD_DIAG_MARK("* LEWD_DIAG PS object");
 		bfAssignObject(l_tpEntityAction);
 		if (l_tpEntityAction->m_tObjectAction.m_bCompleted && !l_bCompleted)
 			object().callback(GameObject::eActionTypeObject)(object().lua_game_object(), u32(eActionTypeObject));
 
 		l_bCompleted = l_tpEntityAction->m_tMovementAction.m_bCompleted;
+		LEWD_DIAG_MARK("* LEWD_DIAG PS movement");
 		bfAssignMovement(l_tpEntityAction);
 		if (l_tpEntityAction->m_tMovementAction.m_bCompleted && !l_bCompleted)
 			object().callback(GameObject::eActionTypeMovement)(object().lua_game_object(), u32(eActionTypeMovement),
@@ -365,14 +378,19 @@ void CScriptEntity::ProcessScripts()
 
 		// Установить выбранную анимацию
 		if (!l_tpEntityAction->m_tAnimationAction.m_bCompleted)
+		LEWD_DIAG_MARK("* LEWD_DIAG PS scriptanim");
 			bfScriptAnimation();
 
+		LEWD_DIAG_MARK("* LEWD_DIAG PS monster");
 		bfAssignMonsterAction(l_tpEntityAction);
 	}
 	catch (...)
 	{
+		LEWD_DIAG_MARK("! LEWD_DIAG PS catch(...) -> ResetScriptData");
 		ResetScriptData();
+		LEWD_DIAG_MARK("! LEWD_DIAG PS ResetScriptData done");
 	}
+	LEWD_DIAG_MARK("* LEWD_DIAG PS end");
 }
 
 bool CScriptEntity::bfAssignWatch(CScriptEntityAction* tpEntityAction)

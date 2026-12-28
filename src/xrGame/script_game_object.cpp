@@ -205,7 +205,49 @@ CScriptEntityAction* CScriptGameObject::GetCurrentAction() const
 	return (0);
 }
 
+// LEWD DIAG (car freeze, 2026-12-28): log any native/C++ exception that leaves AddAction, with module + offset,
+// then let it continue to the same handler as before (behaviour unchanged).
+int lewd_diag_seh_filter(EXCEPTION_POINTERS* ep, LPCSTR where)
+{
+	static volatile long n = 0;
+	if (InterlockedIncrement(&n) > 20) return EXCEPTION_CONTINUE_SEARCH;
+	EXCEPTION_RECORD* er = ep ? ep->ExceptionRecord : nullptr;
+	void* addr = er ? er->ExceptionAddress : nullptr;
+	HMODULE mod = nullptr;
+	char name[MAX_PATH] = "?";
+	if (addr && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &mod) && mod)
+		GetModuleFileNameA(mod, name, sizeof(name));
+	unsigned long long off = (mod && addr) ? (unsigned long long)((char*)addr - (char*)mod) : 0ull;
+	Msg("! LEWD_DIAG exception in %s: code 0x%08X at %p (%s +0x%llX) params %u [%p %p]", where,
+		er ? (u32)er->ExceptionCode : 0u, addr, name, off, er ? (u32)er->NumberParameters : 0u,
+		(er && er->NumberParameters > 0) ? (void*)er->ExceptionInformation[0] : nullptr,
+		(er && er->NumberParameters > 1) ? (void*)er->ExceptionInformation[1] : nullptr);
+	if (ep && ep->ContextRecord)
+		Msg("! LEWD_DIAG ctx rip %p rsp %p rbp %p rcx %p rdx %p", (void*)ep->ContextRecord->Rip, (void*)ep->ContextRecord->Rsp,
+			(void*)ep->ContextRecord->Rbp, (void*)ep->ContextRecord->Rcx, (void*)ep->ContextRecord->Rdx);
+	xrLogger::FlushLog();
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void lewd_diag_add_action(CScriptGameObject* self, const CScriptEntityAction* a, bool hp)
+{
+	__try
+	{
+		self->AddAction_impl(a, hp);
+	}
+	__except (lewd_diag_seh_filter(GetExceptionInformation(), "CScriptGameObject::AddAction"))
+	{
+	}
+}
+
 void CScriptGameObject::AddAction(const CScriptEntityAction* tpEntityAction, bool bHighPriority)
+{
+	Msg("* LEWD_DIAG AddAction begin [%s]", object().cName().c_str());
+	lewd_diag_add_action(this, tpEntityAction, bHighPriority);
+	Msg("* LEWD_DIAG AddAction end [%s]", object().cName().c_str());
+}
+
+void CScriptGameObject::AddAction_impl(const CScriptEntityAction* tpEntityAction, bool bHighPriority)
 {
 	CScriptEntity* l_tpScriptMonster = smart_cast<CScriptEntity*>(&object());
 	if (!l_tpScriptMonster)
