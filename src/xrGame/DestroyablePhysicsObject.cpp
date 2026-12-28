@@ -6,6 +6,9 @@
 #include "hit_immunity.h"
 #include "damage_manager.h"
 #include "DestroyablePhysicsObject.h"
+#include "PHSoundPlayer.h"
+#include "ParticlesObject.h"
+#include "GamePersistent.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "xrServer_Objects_ALife.h"
@@ -85,7 +88,8 @@ void CDestroyablePhysicsObject::Hit(SHit* pHDS)
 		HDS.power,
 		HDS.dir,
 		smart_cast<const CGameObject*>(HDS.who)->lua_game_object(),
-		HDS.bone()
+		HDS.bone(),
+		(int)HDS.hit_type      // LEWD: 6th arg (hit.explosion, hit.fire_wound...) so scripts can scale blasts per object
 	);
 	HDS.power = CHitImmunity::AffectHit(HDS.power, HDS.hit_type);
 	float hit_scale = 1.f, wound_scale = 1.f;
@@ -111,7 +115,7 @@ void CDestroyablePhysicsObject::Destroy()
 	const CGameObject* who_object = smart_cast<const CGameObject*>(FatalHit().initiator());
 	callback(GameObject::eDeath)(lua_game_object(), who_object ? who_object->lua_game_object() : 0);
 	CPHDestroyable::Destroy(ID(), "physic_destroyable_object");
-	if (m_destroy_sound._handle())
+	if (m_destroy_sound._handle() && lewd_sound_budget(this))
 	{
 		m_destroy_sound.play_at_pos(this, Position());
 	}
@@ -138,7 +142,25 @@ void CDestroyablePhysicsObject::Destroy()
 		m.i.crossproduct(m.j, hdir);
 		m.i.normalize();
 		m.k.crossproduct(m.i, m.j);
-		StartParticles(m_destroy_particles, m, ID());
+		// LEWD B8: was StartParticles(m_destroy_particles, m, ID()) - one bone-attached effect per particle bone,
+		// all at their bone origin (pieces cut from a building share the building's origin -> far from the piece),
+		// and a looped effect kept CanRemoveObject false forever (the broken shell stayed, ~5 fps). Now ONE
+		// free, auto-removed effect at the centre of the visual, independent of this object's life.
+		Fvector c;
+		XFORM().transform_tiny(c, Visual()->getVisData().sphere.P);
+		m.c.set(c);
+		// a LOOPED destroy effect (e.g. a particle overhaul's destroy_wood_00.pg) cannot auto-remove (FATAL in
+		// CParticlesObject::Init, bench 2026-11-24) and would burn forever: probe first, play only one-shot effects
+		intrusive_ptr<CParticlesObject> probe = Particles::Details::Create(*m_destroy_particles, FALSE);
+		bool looped = !probe || probe->IsLooped();
+		Particles::Details::Destroy(probe);
+		intrusive_ptr<CParticlesObject> ps = looped ? intrusive_ptr<CParticlesObject>() :
+			Particles::Details::Create(*m_destroy_particles, TRUE);
+		if (ps)
+		{
+			ps->UpdateParent(m, Fvector().set(0.f, 0.f, 0.f));
+			GamePersistent().ps_needtoplay.push_back(ps);     // played next frame, like the actor's head-shot effect
+		}
 	}
 	SheduleRegister();
 }

@@ -23,6 +23,9 @@ extern CPHWorld* ph_world;
 ///////////////////////////////////////////////////////////////////
 
 #include "ExtendedGeom.h"
+#include "iPhysicsShellHolder.h" // LEWD oneway_contacts: geom owner -> shell
+#include "phworld.h"             // LEWD t72 steep grass: static verts
+#include "../xrcdb/xr_area.h"
 //union dInfBytes dInfinityValue = {{0,0,0x80,0x7f}};
 //PhysicsStepTimeCallback		*physics_step_time_callback				= 0;
 
@@ -98,6 +101,320 @@ IC void add_contact_body_effector(dBodyID body, const dContact& c, SGameMtl* mat
 	}
 }
 
+
+// LEWD oneway_contacts -----------------------------------------------------------------------------------------
+// A contact between a geom of a oneway_pusher shell (vehicle hull) and a geom of a oneway_pushed shell (house
+// pieces) never acts on the pusher:
+//  - free pushed body: one-body contact joint on the piece, driven at the hull's point velocity (see below);
+//  - fixed pushed body (FixBody: huge mass = a wall) or no body: no joint at all; the shell is queued and released
+//    right after this physics step (lewd_oneway_process_releases, called from CPHWorld::Step), with at least the
+//    hull's normal speed. Object callbacks (B2 car contact callback) have already run on the original contact.
+static SLewdOnewayStats g_lewd_oneway_stats = {};
+
+XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out) { out = g_lewd_oneway_stats; }
+XRPHYSICS_API void lewd_oneway_stats_reset() { ZeroMemory(&g_lewd_oneway_stats, sizeof(g_lewd_oneway_stats)); }
+
+struct SLewdOnewayRelease
+{
+	CPHObject* obj; // the pushed shell (only CPHShell can be flagged oneway_pushed)
+	dBodyID body; // the touched fixed body (compared only, never dereferenced unless still an element's body)
+	Fvector n; // hull -> piece
+	float vn; // hull point speed along n (largest of this step's contacts with that body)
+};
+static xr_vector<SLewdOnewayRelease> g_lewd_oneway_releases;
+
+static void lewd_oneway_queue_release(CPHObject* obj, dBodyID body, const Fvector& n, float vn)
+{
+	for (SLewdOnewayRelease& r : g_lewd_oneway_releases)
+	{
+		if (r.obj == obj && r.body == body)
+		{
+			if (vn > r.vn)
+			{
+				r.vn = vn;
+				r.n.set(n);
+			}
+			return;
+		}
+	}
+	SLewdOnewayRelease r;
+	r.obj = obj;
+	r.body = body;
+	r.n.set(n);
+	r.vn = vn;
+	g_lewd_oneway_releases.push_back(r);
+}
+
+// physics thread, end of CPHWorld::Step (after the islands stepped and the contact group was emptied)
+void lewd_oneway_process_releases()
+{
+	if (g_lewd_oneway_releases.empty())
+		return;
+	for (const SLewdOnewayRelease& r : g_lewd_oneway_releases)
+	{
+		if (r.obj->lewd_release_fixed_push(r.body, r.n, r.vn) > 0)
+			++g_lewd_oneway_stats.fixed_releases;
+	}
+	g_lewd_oneway_releases.clear();
+}
+
+// a shell going away (CPHShell::Deactivate / destructor) must not stay queued
+void lewd_oneway_forget(CPHObject* obj)
+{
+	for (u32 i = 0; i < g_lewd_oneway_releases.size();)
+	{
+		if (g_lewd_oneway_releases[i].obj == obj)
+			g_lewd_oneway_releases.erase(g_lewd_oneway_releases.begin() + i);
+		else
+			++i;
+	}
+}
+
+struct SLewdOnewayPair
+{
+	dBodyID pusher_body; // may be 0 (then the hull counts as not moving)
+	dBodyID pushed_body; // may be 0 (bodyless pushed geom: skipped, nothing to release)
+	CPHObject* pushed_obj;
+	bool pushed_is_g1;
+};
+
+int g_lewd_oneway_site = 0;
+
+// LEWD t72 hull_pass_mtls (owner 2026-12-02, AW t71 clip: the tank stuck at the first bush): a oneway_pusher shell
+// (heavy vehicle hull) gets no contact with static level triangles whose game material is in this list (bushes /
+// foliage collision). Default materials\bush + materials\bush_sux (by name); Lua lewd_set_hull_pass_materials replaces the list;
+// console lewd_hull_ignore_mtl 0/1. Trunks (tree_trunk) and terrain (grass, earth) are refused: the terrain of
+// Army Warehouses is materials\grass, a hull ignoring it would fall through the ground.
+XRPHYSICS_API int g_lewd_hull_pass_mtl = 1;
+static xr_vector<u16> g_lewd_hull_pass_idx;
+static u32 g_lewd_hull_pass_skips = 0;
+static bool g_lewd_hull_pass_init = false;
+XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list)
+{
+	g_lewd_hull_pass_init = true;
+	g_lewd_hull_pass_idx.clear();
+	if (!list || !*list)
+		return 0;
+	string4096 buf;
+	xr_strcpy(buf, list);
+	for (char* tok = strtok(buf, ",; "); tok; tok = strtok(0, ",; "))
+	{
+		if (strstr(tok, "tree_trunk") || !xr_strcmp(tok, "materials\\grass") || !xr_strcmp(tok, "materials\\earth"))
+		{
+			Msg("! lewd_set_hull_pass_materials: [%s] refused (trunks / terrain must stay solid)", tok);
+			continue;
+		}
+		GameMtlIt it = GMLibrary().GetMaterialIt(tok);
+		if (it == GMLibrary().LastMaterial())
+		{
+			Msg("! lewd_set_hull_pass_materials: unknown material [%s]", tok);
+			continue;
+		}
+		g_lewd_hull_pass_idx.push_back((u16)(it - GMLibrary().FirstMaterial()));
+	}
+	return g_lewd_hull_pass_idx.size();
+}
+XRPHYSICS_API u32 lewd_hull_pass_skips() { return g_lewd_hull_pass_skips; }
+
+// LEWD t72 steep grass (LL 2026-12-02: GAMMA has no hedge material; Army Warehouses hedges share materials\grass with
+// the terrain): a oneway pusher hull passes a materials\grass triangle only when it is steep (|normal.y| < 0.3), short
+// (vertical extent < 2.5 m: no cliffs) and the hull geom's lowest point is above the triangle's lowest vertex. Ground
+// under the hull (normal.y >= 0.7) never qualifies. Console lewd_hull_pass_steep_grass (A/B), counted in the skips.
+XRPHYSICS_API int g_lewd_hull_pass_steep_grass = 1;
+static u16 g_lewd_grass_idx = GAMEMTL_NONE_IDX;
+static bool g_lewd_grass_init = false;
+void lewd_tri_meta(dSurfaceParameters* s, const CDB::TRI* T)
+{
+	s->mu2 = 0.f;
+	if (!g_lewd_hull_pass_steep_grass || !g_lewd_hull_pass_mtl || !T)
+		return;
+	if (!g_lewd_grass_init)
+	{
+		g_lewd_grass_init = true;
+		GameMtlIt it = GMLibrary().GetMaterialIt("materials\\grass");
+		if (it != GMLibrary().LastMaterial())
+			g_lewd_grass_idx = (u16)(it - GMLibrary().FirstMaterial());
+	}
+	if (g_lewd_grass_idx == GAMEMTL_NONE_IDX || T->material != g_lewd_grass_idx)
+		return;
+	const Fvector* V = inl_ph_world().ObjectSpace().GetStaticVerts();
+	if (!V)
+		return;
+	const Fvector& a = V[T->verts[0]];
+	const Fvector& b = V[T->verts[1]];
+	const Fvector& c = V[T->verts[2]];
+	Fvector e1, e2, n;
+	e1.sub(b, a);
+	e2.sub(c, a);
+	n.crossproduct(e1, e2);
+	const float len = n.magnitude();
+	if (len < EPS_S)
+		return;
+	const float ny = _abs(n.y / len);
+	const float lo = _min(a.y, _min(b.y, c.y));
+	const float hi = _max(a.y, _max(b.y, c.y));
+	if (ny < 0.3f && hi - lo < 2.5f)
+	{
+		s->mu2 = 1.f;
+		s->slip1 = lo;
+	}
+}
+static IC CPHObject* lewd_oneway_flag_object(dxGeomUserData* ud); // defined below (t75 build: used before its definition)
+static IC bool lewd_hull_pass_steep(dxGeomUserData* ud, dGeomID g, const dSurfaceParameters& s)
+{
+	if (!g_lewd_hull_pass_steep_grass || !g_lewd_hull_pass_mtl || s.mu2 != 1.f)
+		return false;
+	CPHObject* o = lewd_oneway_flag_object(ud);
+	if (!o || !o->lewd_oneway_pusher)
+		return false;
+	dReal aabb[6];
+	dGeomGetAABB(g, aabb);
+	if (!(aabb[2] > s.slip1)) // the hull geom's lowest point must be above the triangle's lowest vertex
+		return false;
+	++g_lewd_hull_pass_skips;
+	return true;
+}
+
+// geom -> owner shell -> the CPHObject carrying the LEWD flags. usr_data->ph_object is NULL for the geoms of
+// ordinary shells (only CPHShell::AddTracedGeom sets it), so the owner object's shell comes first; ph_object is
+// the fallback. Wheels are elements of the car shell, so they resolve to the hull shell too.
+static IC CPHObject* lewd_oneway_flag_object(dxGeomUserData* ud)
+{
+	if (!ud)
+		return 0;
+	if (ud->ph_ref_object)
+	{
+		CPhysicsShell* sh = ud->ph_ref_object->ObjectPPhysicsShell();
+		if (sh)
+			return sh->lewd_ph_object();
+	}
+	return ud->ph_object;
+}
+
+// static triangle of material tri_mtl vs the geom of ud: true = no contact (ud's shell is a oneway pusher, material listed)
+static IC bool lewd_hull_pass(dxGeomUserData* ud, u16 tri_mtl)
+{
+	if (!g_lewd_hull_pass_mtl)
+		return false;
+	if (!g_lewd_hull_pass_init) // default list, resolved by name at the first contact (materials loaded by then)
+		lewd_hull_pass_set("materials\\bush,materials\\bush_sux");
+	if (g_lewd_hull_pass_idx.empty())
+		return false;
+	if (std::find(g_lewd_hull_pass_idx.begin(), g_lewd_hull_pass_idx.end(), tri_mtl) == g_lewd_hull_pass_idx.end())
+		return false;
+	CPHObject* o = lewd_oneway_flag_object(ud);
+	if (!o || !o->lewd_oneway_pusher)
+		return false;
+	++g_lewd_hull_pass_skips;
+	return true;
+}
+
+static void lewd_oneway_count_site()
+{
+	static bool s_logged[3] = {false, false, false};
+	static const char* s_names[3] = {"CollideIntoGroup (other caller)", "CollideIntoGroup via CPHObject::CollideDynamics",
+	                                 "CollideIntoGroup via CPHObject::Collide ray motions"};
+	const int site = (g_lewd_oneway_site == 1 || g_lewd_oneway_site == 2) ? g_lewd_oneway_site : 0;
+	if (site == 1) ++g_lewd_oneway_stats.site_dynamic;
+	else if (site == 2) ++g_lewd_oneway_stats.site_raymotion;
+	else ++g_lewd_oneway_stats.site_other;
+	if (!s_logged[site])
+	{
+		s_logged[site] = true;
+		Msg("LEWD oneway: first pusher/pushed contact via %s", s_names[site]);
+	}
+}
+
+// the ONE one-way decision for an object-object contact (every shell-vs-shell contact joint is made in
+// CollideIntoGroup; the other dJointCreateContact sites are characters, camera, activation and static geometry)
+static IC bool lewd_oneway_pair(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomID g1, dGeomID g2, SLewdOnewayPair& p)
+{
+	CPHObject* o1 = lewd_oneway_flag_object(ud1);
+	CPHObject* o2 = lewd_oneway_flag_object(ud2);
+	if (!o1 || !o2 || o1 == o2)
+		return false;
+	if (o1->lewd_oneway_pusher && o2->lewd_oneway_pushed)
+	{
+		p.pusher_body = dGeomGetBody(g1);
+		p.pushed_body = dGeomGetBody(g2);
+		p.pushed_obj = o2;
+		p.pushed_is_g1 = false;
+	}
+	else if (o2->lewd_oneway_pusher && o1->lewd_oneway_pushed)
+	{
+		p.pusher_body = dGeomGetBody(g2);
+		p.pushed_body = dGeomGetBody(g1);
+		p.pushed_obj = o1;
+		p.pushed_is_g1 = true;
+	}
+	else
+		return false;
+	lewd_oneway_count_site();
+	return true;
+}
+
+// ODE pushes body1 along +normal, so n (hull -> piece) is the contact normal when the piece is g1, else negated.
+// v = the hull's velocity at the contact point (0 without a hull body).
+static void lewd_oneway_hull_motion(const dContact& c, const SLewdOnewayPair& p, dVector3 n, dVector3 v)
+{
+	const dReal s = p.pushed_is_g1 ? dReal(1) : dReal(-1);
+	n[0] = s * c.geom.normal[0];
+	n[1] = s * c.geom.normal[1];
+	n[2] = s * c.geom.normal[2];
+	n[3] = 0;
+	if (p.pusher_body)
+		dBodyGetPointVel(p.pusher_body, c.geom.pos[0], c.geom.pos[1], c.geom.pos[2], v);
+	else
+		v[0] = v[1] = v[2] = 0;
+	v[3] = 0;
+}
+
+// Turns c into a one-body contact for the free pushed body: the piece becomes g1 and the normal points from the
+// hull into the piece. The hull's point velocity is the surface motion: normal part -> motionN (the piece must
+// separate at least at the hull's approach speed, plus the usual depth correction), tangential part ->
+// fdir1/motion1 (motion2 = 0), so friction drags the piece along with the hull surface.
+static void lewd_oneway_contact(dContact& c, const SLewdOnewayPair& p)
+{
+	dVector3 n, v;
+	lewd_oneway_hull_motion(c, p, n, v);
+	dContactGeom& cg = c.geom;
+	cg.normal[0] = n[0];
+	cg.normal[1] = n[1];
+	cg.normal[2] = n[2];
+	if (!p.pushed_is_g1)
+	{
+		const dGeomID t = cg.g1;
+		cg.g1 = cg.g2;
+		cg.g2 = t;
+	}
+	const dReal vn = dDOT(v, n);
+	dVector3 vt;
+	vt[0] = v[0] - vn * n[0];
+	vt[1] = v[1] - vn * n[1];
+	vt[2] = v[2] - vn * n[2];
+	vt[3] = 0;
+	const dReal vt_len = dSqrt(dDOT(vt, vt));
+	if (vt_len > 1e-3f)
+	{
+		c.fdir1[0] = vt[0] / vt_len;
+		c.fdir1[1] = vt[1] / vt_len;
+		c.fdir1[2] = vt[2] / vt_len;
+		c.surface.motion1 = vt_len;
+	}
+	else
+	{
+		dVector3 t2;
+		dPlaneSpace(n, c.fdir1, t2);
+		c.surface.motion1 = 0;
+	}
+	c.fdir1[3] = 0;
+	c.surface.motion2 = 0;
+	c.surface.motionN = (_valid(vn) ? vn : 0);
+	if (!_valid(c.surface.motion1)) c.surface.motion1 = 0;
+	// bounce would measure the piece's approach against a static world, which is wrong for a moving hull
+	c.surface.mode &= ~dContactBounce;
+	c.surface.mode |= dContactFDir1 | dContactMotion1 | dContactMotion2 | dContactMotionN;
+}
 
 IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup, CPHIsland* world,
                                const int& MAX_CONTACTS)
@@ -188,6 +505,8 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			}
 			if (material_1->Flags.test(SGameMtl::flPassable))
 				do_collide = false;
+			else if (lewd_hull_pass(usr_data_2, material_idx_1) || lewd_hull_pass_steep(usr_data_2, g2, surface))
+				do_collide = false;
 			//	if(material_2->Flags.is(SGameMtl::flClimable)) 
 			//		do_collide=false;
 		}
@@ -214,6 +533,8 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 				}
 			}
 			if (material_2->Flags.test(SGameMtl::flPassable))
+				do_collide = false;
+			else if (lewd_hull_pass(usr_data_1, material_idx_2) || lewd_hull_pass_steep(usr_data_1, g1, surface))
 				do_collide = false;
 		}
 
@@ -269,6 +590,30 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			surface.mu = flt_max;
 		if (do_collide && collided_contacts < MAX_CONTACTS)
 		{
+			// LEWD oneway_contacts: pusher (hull) x pushed (piece) never gets a joint that acts on the hull
+			SLewdOnewayPair lewd_ow;
+			const bool lewd_is_ow = lewd_oneway_pair(usr_data_1, usr_data_2, g1, g2, lewd_ow);
+			if (lewd_is_ow)
+			{
+				++g_lewd_oneway_stats.skipped_hull_reactions;
+				if (!lewd_ow.pushed_body || lewd_ow.pushed_obj->lewd_body_fixed(lewd_ow.pushed_body))
+				{
+					// fixed (or bodyless) piece: no joint; release it right after this step
+					++g_lewd_oneway_stats.fixed_skipped;
+					if (lewd_ow.pushed_body)
+					{
+						dVector3 n, v;
+						lewd_oneway_hull_motion(c, lewd_ow, n, v);
+						const float vn = float(dDOT(v, n));
+						Fvector fn;
+						fn.set(float(n[0]), float(n[1]), float(n[2]));
+						lewd_oneway_queue_release(lewd_ow.pushed_obj, lewd_ow.pushed_body, fn, _valid(vn) ? vn : 0.f);
+					}
+					continue;
+				}
+				lewd_oneway_contact(c, lewd_ow); // before the joint copies c
+				++g_lewd_oneway_stats.oneway_contacts;
+			}
 			++collided_contacts;
 #ifdef DEBUG
 			if( debug_output().ph_dbg_draw_mask().test(phDbgDrawContacts) )
@@ -276,7 +621,10 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 #endif
 			dJointID contact_joint = dJointCreateContact(0, jointGroup, &c);
 			world->ConnectJoint(contact_joint);
-			dJointAttach(contact_joint, dGeomGetBody(g1), dGeomGetBody(g2));
+			if (lewd_is_ow)
+				dJointAttach(contact_joint, lewd_ow.pushed_body, 0); // the hull side gets no force
+			else
+				dJointAttach(contact_joint, dGeomGetBody(g1), dGeomGetBody(g2));
 		}
 	}
 	return collided_contacts;

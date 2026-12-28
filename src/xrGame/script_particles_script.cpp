@@ -31,6 +31,7 @@ void CScriptParticles::script_register(lua_State* L)
 		.def("set_direction", &CScriptParticles::SetDirection)
 		.def("set_orientation", &CScriptParticles::SetOrientation)
 		.def("set_hud_mode", &CScriptParticles::SetHudMode)
+		.def("set_scale", &CScriptParticles::SetScale)          // LEWD B5
 
 		.def("last_position", &CScriptParticles::LastPosition)
 		.def("load_path", &CScriptParticles::LoadPath)

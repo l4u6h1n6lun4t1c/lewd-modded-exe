@@ -21,6 +21,7 @@
 #endif
 
 #include "../Include/xrRender/Kinematics.h"
+#include "../xrEngine/vis_common.h" // LEWD: getVisData().sphere for the chunk impulse falloff
 
 /*
 [impulse_transition_to_parts]
@@ -142,6 +143,8 @@ void CPHDestroyable::Destroy(u16 source_id/*=u16(-1)*/, LPCSTR section/*="ph_ske
 	CPHSkeleton* phs = obj->PHSkeleton();
 	if (phs)phs->SetNotNeedSave();
 	if (obj->PPhysicsShell()) obj->PPhysicsShell()->Enable();
+	if (obj->PPhysicsShell() && obj->PPhysicsShell()->lewd_get_oneway_pushed())
+		m_lewd_oneway_pushed = true; // LEWD oneway_contacts: chunks inherit it (NotificatePart)
 	obj->processing_activate();
 	if (source_id == obj->ID())
 	{
@@ -199,6 +202,7 @@ void CPHDestroyable::RespawnInit()
 	m_destroyed_obj_visual_names.clear();
 	m_notificate_objects.clear();
 	m_depended_objects = 0;
+	m_lewd_oneway_pushed = false;
 }
 
 void CPHDestroyable::SheduleUpdate(u32 dt)
@@ -279,6 +283,18 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate* dn)
 	CPhysicsElement* own_element = own_shell->get_Element(ref_bone);
 	u16 new_el_number = new_shell->get_ElementsNumber();
 
+	// LEWD oneway_contacts: chunks of a oneway_pushed piece are pushed too, from their first step on (they are
+	// enabled and collide only below), so a fresh chunk never slows a pusher hull
+	const bool lewd_oneway_part = m_lewd_oneway_pushed || own_shell->lewd_get_oneway_pushed();
+	if (lewd_oneway_part)
+		new_shell->lewd_set_oneway_pushed(true);
+	// LEWD: for those (LEWD Levels) pieces only, the fatal-hit impulse falls off with the chunk's distance d from
+	// the hit point: k = 1 / (1 + (d/r)^2), r = the parent visual's bounding radius (0.5..5 m). Vanilla
+	// destroyables keep the old "same impulse for every part".
+	float lewd_imp_r = 1.f;
+	if (lewd_oneway_part && PPhysicsShellHolder()->Visual())
+		lewd_imp_r = _min(_max(PPhysicsShellHolder()->Visual()->getVisData().sphere.R, 0.5f), 5.f);
+
 	for (u16 i = 0; i < new_el_number; ++i)
 	{
 		CPhysicsElement* e = new_shell->get_ElementByStoreOrder(i);
@@ -290,8 +306,15 @@ void CPHDestroyable::NotificatePart(CPHDestroyableNotificate* dn)
 			m.set(own_K->LL_GetTransform(m_fatal_hit.bone()));
 			m.mulA_43(PPhysicsShellHolder()->XFORM());
 			m.transform_tiny(pos, m_fatal_hit.bone_space_position());
-			e->applyImpulseVsGF(pos, m_fatal_hit.direction(), m_fatal_hit.phys_impulse() * imp_transition_factor);
-			random_hit += random_hit_imp * m_fatal_hit.phys_impulse();
+			float lewd_k = 1.f;
+			if (lewd_oneway_part)
+			{
+				const float d = e->mass_Center().distance_to(pos) / lewd_imp_r;
+				lewd_k = 1.f / (1.f + d * d);
+			}
+			e->applyImpulseVsGF(pos, m_fatal_hit.direction(),
+			                    m_fatal_hit.phys_impulse() * imp_transition_factor * lewd_k);
+			random_hit += random_hit_imp * m_fatal_hit.phys_impulse() * lewd_k;
 		}
 		Fvector rnd_dir;
 		rnd_dir.random_dir();

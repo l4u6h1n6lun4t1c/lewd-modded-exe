@@ -10,6 +10,7 @@
 class CPhysicsJoint;
 class CPhysicsElement;
 class CPhysicsShell;
+class CPHObject;
 class CPHFracture;
 class CPHJointDestroyInfo;
 class CODEGeom;
@@ -203,6 +204,12 @@ public:
 	//	virtual			void						get_AngularVel							( Fvector& velocity )		const																					{ get_AngularVel( velocity ); }
 	virtual void get_Box(Fvector& sz, Fvector& c) const { return CPhysicsBase::get_Box(sz, c); }
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// LEWD B6: live centre of mass / mass. local_mc is in the element's bone space (the frame
+	// local_mass_Center() uses). The body origin (= CoM in X-Ray) moves, the geoms and the joint
+	// anchors on that body are shifted the opposite way, so neither the visual nor the collision jumps.
+	virtual bool lewd_set_mass_center_live(const Fvector& local_mc) = 0;
+	// Scales the element's mass tensor to M (inertia shape and CoM kept), applied to the body at once.
+	virtual void lewd_set_mass_live(float M) = 0;
 	virtual ~CPhysicsElement()
 	{
 	};
@@ -210,6 +217,25 @@ public:
 };
 
 
+// LEWD oneway_contacts stats since the last reset (physics thread writes, readers get a snapshot)
+struct SLewdOnewayStats
+{
+	u32 oneway_contacts; // piece-only contact joints created (free pushed piece)
+	u32 fixed_releases; // fixed pushed shells released after a step
+	u32 skipped_hull_reactions; // pusher x pushed contacts that would have acted on the hull (all of them)
+	u32 fixed_skipped; // of those: contacts with a fixed / bodyless pushed piece, no joint at all
+	// pusher x pushed pairs seen per contact path (CollideIntoGroup caller)
+	u32 site_dynamic; // CPHObject::CollideDynamics -> NearCallback (shell vs shell)
+	u32 site_raymotion; // CPHObject::Collide ray motions (traced fast geoms) -> NearCallback
+	u32 site_other; // any other caller of NearCallback / CollideIntoGroup
+};
+XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out);
+XRPHYSICS_API void lewd_oneway_stats_reset();
+// LEWD t72: static materials a oneway_pusher hull drives through (comma list of game material names) -> count found
+XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list);
+XRPHYSICS_API u32 lewd_hull_pass_skips();
+extern XRPHYSICS_API int g_lewd_hull_pass_mtl;
+extern XRPHYSICS_API int g_lewd_hull_pass_steep_grass;
 XRPHYSICS_API float NonElasticCollisionEnergy(CPhysicsElement* e1, CPhysicsElement* e2, const Fvector& norm);
 
 // norm - from 2 to 1
@@ -357,6 +383,19 @@ public:
 	virtual void AnimatorOnFrame(bool calculate_bones = true) = 0;
 	virtual void SetSmall() = 0;
 	virtual void SetIgnoreSmall() = 0;
+	// LEWD ignore_light: skip collisions with dynamic shells lighter than kg (0 = off); mass is cached per shell
+	virtual void lewd_set_ignore_light(float kg) = 0;
+	virtual float lewd_get_ignore_light() = 0;
+	virtual void lewd_mass_changed() = 0;
+	// LEWD oneway_contacts: pusher (vehicle hull) x pushed (pieces) contacts act on the pushed body only
+	virtual void lewd_set_oneway_pusher(bool v) = 0;
+	virtual bool lewd_get_oneway_pusher() = 0;
+	virtual void lewd_set_oneway_pushed(bool v) = 0;
+	virtual bool lewd_get_oneway_pushed() = 0;
+	// the CPHObject that carries this shell's LEWD flags (CPHShell: itself). Geoms of ordinary shells have
+	// usr_data->ph_object == NULL (only traced geoms get it), so contact code resolves geom -> ph_ref_object ->
+	// ObjectPPhysicsShell() -> lewd_ph_object().
+	virtual CPHObject* lewd_ph_object() = 0;
 	virtual bool isFractured() = 0;
 	virtual CPHShellSplitterHolder* SplitterHolder() = 0;
 	virtual void SplitterHolderActivate() = 0;

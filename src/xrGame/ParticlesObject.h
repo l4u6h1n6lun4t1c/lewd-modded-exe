@@ -44,6 +44,7 @@ public:
 	bool IsPlaying();
 	void SetAutoRemove(bool auto_remove);
 	void SetHudMode(bool bHudMode);
+	void SetScale(float s);     // LEWD B5
 
 	const shared_str Name();
 	void SetLiveUpdate(BOOL b);

@@ -212,6 +212,8 @@ IC bool play_liquid_particle_criteria(dxGeomUserData& data, float vel_cret)
 }
 
 
+static bool lewd_collide_ptc_ok(const dContactGeom* c, const void* key);
+
 template <class Pars>
 void play_particles(float vel_cret, dxGeomUserData* data, const dContactGeom* c, bool b_invert_normal,
                     const SGameMtl* static_mtl, LPCSTR ps_name)
@@ -224,8 +226,11 @@ void play_particles(float vel_cret, dxGeomUserData* data, const dContactGeom* c,
 	bool play_not_liquid = !liquid && vel_cret > Pars::vel_cret_particles;
 
 	if (play_not_liquid)
-		Level().ph_commander().add_call(xr_new<CPHOnesCondition>(),
-		                                xr_new<CPHParticlesPlayCall>(*c, b_invert_normal, ps_name));
+	{
+		if (lewd_collide_ptc_ok(c, data))
+			Level().ph_commander().add_call(xr_new<CPHOnesCondition>(),
+			                                xr_new<CPHParticlesPlayCall>(*c, b_invert_normal, ps_name));
+	}
 	else if (play_liquid)
 	{
 		CPHFindLiquidParticlesComparer find(cast_fv(c->pos));
@@ -233,6 +238,79 @@ void play_particles(float vel_cret, dxGeomUserData* data, const dContactGeom* c,
 			Level().ph_commander().add_call(xr_new<CPHLiquidParticlesCondition>(),
 			                                xr_new<CPHLiquidParticlesPlayCall>(*c, b_invert_normal, ps_name));
 	}
+}
+
+// LEWD t72 (owner 2026-12-02, AW t71 clip): debris / house pieces jittering against level geometry fired a collide
+// sound on every contact (play_no_feedback has no per-object limit) -> high-frequency rattle. Gate per body:
+// normal contact speed >= lewd_collide_snd_min_speed m/s and >= lewd_collide_snd_gap_ms since that body's last sound.
+float g_lewd_collide_snd_min_speed = 0.6f;
+int g_lewd_collide_snd_gap_ms = 150;
+static xr_map<const void*, u32> s_lewd_snd_last;
+static u32 s_lewd_snd_prune = 0;
+static bool lewd_collide_snd_ok(const dContactGeom* c, const void* key)
+{
+	dBodyID b = dGeomGetBody(c->g1);
+	if (!b) b = dGeomGetBody(c->g2);
+	if (b && g_lewd_collide_snd_min_speed > 0.f)
+	{
+		dVector3 vel;
+		dBodyGetPointVel(b, c->pos[0], c->pos[1], c->pos[2], vel);
+		if (_abs(vel[0] * c->normal[0] + vel[1] * c->normal[1] + vel[2] * c->normal[2]) < g_lewd_collide_snd_min_speed)
+			return false;
+	}
+	if (g_lewd_collide_snd_gap_ms <= 0)
+		return true;
+	const u32 now = Device.dwTimeGlobal;
+	if (now - s_lewd_snd_prune > 5000)        // forget bodies silent for > 2 s (destroyed objects leave stale keys)
+	{
+		s_lewd_snd_prune = now;
+		for (auto it = s_lewd_snd_last.begin(); it != s_lewd_snd_last.end();)
+			if (now - it->second > 2000) it = s_lewd_snd_last.erase(it); else ++it;
+	}
+	const void* k = b ? (const void*)b : key;
+	auto it = s_lewd_snd_last.find(k);
+	if (it != s_lewd_snd_last.end() && now - it->second < (u32)g_lewd_collide_snd_gap_ms)
+		return false;
+	s_lewd_snd_last[k] = now;
+	return true;
+}
+
+// LEWD t83 (village benches 5-7, 2026-12-08): the same for collide particles. An awake FIXED house piece (huge mass) that
+// touches the level passes the speed x sqrt(mass) test at every contact point of every physics step: thousands of
+// particle groups, frames of 0.4 - 1.2 s. Per body one group every 100 ms, at most lewd_ptc_frame_cap groups per frame
+// in all (console, default 8; 0 = this gate off, every contact plays as before).
+int g_lewd_ptc_frame_cap = 8;
+static xr_map<const void*, u32> s_lewd_ptc_last;
+static u32 s_lewd_ptc_prune = 0;
+static u32 s_lewd_ptc_frame = u32(-1);
+static u32 s_lewd_ptc_count = 0;
+static bool lewd_collide_ptc_ok(const dContactGeom* c, const void* key)
+{
+	if (g_lewd_ptc_frame_cap <= 0)
+		return true;
+	if (s_lewd_ptc_frame != Device.dwFrame)
+	{
+		s_lewd_ptc_frame = Device.dwFrame;
+		s_lewd_ptc_count = 0;
+	}
+	if (s_lewd_ptc_count >= (u32)g_lewd_ptc_frame_cap)
+		return false;
+	const u32 now = Device.dwTimeGlobal;
+	if (now - s_lewd_ptc_prune > 5000)
+	{
+		s_lewd_ptc_prune = now;
+		for (auto it = s_lewd_ptc_last.begin(); it != s_lewd_ptc_last.end();)
+			if (now - it->second > 2000) it = s_lewd_ptc_last.erase(it); else ++it;
+	}
+	dBodyID b = dGeomGetBody(c->g1);
+	if (!b) b = dGeomGetBody(c->g2);
+	const void* k = b ? (const void*)b : key;
+	auto it = s_lewd_ptc_last.find(k);
+	if (it != s_lewd_ptc_last.end() && now - it->second < 100)
+		return false;
+	s_lewd_ptc_last[k] = now;
+	s_lewd_ptc_count++;
+	return true;
 }
 
 template <class Pars>
@@ -284,7 +362,7 @@ void TContactShotMark(CDB::TRI* T, dContactGeom* c)
 				                                xr_new<CPHWallMarksCall>(*((Fvector*)c->pos), T, WallmarkShader));
 			}
 			////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-			if (square_cam_dist < SQUARE_SOUND_EFFECT_DIST)
+			if (square_cam_dist < SQUARE_SOUND_EFFECT_DIST && lewd_collide_snd_ok(c, data))
 			{
 				SGameMtl* static_mtl = GMLib.GetMaterialByIdx(T->material);
 				SGameMtl* other_mtl = GMLib.GetMaterialByIdx(data->material);
@@ -293,7 +371,8 @@ void TContactShotMark(CDB::TRI* T, dContactGeom* c)
 				{
 					if (vel_cret > other_mtl->fCollisionSoundVel)
 					{
-						if (!mtl_pair->CollideSounds.empty())
+						CPhysicsShellHolder* lewd_sh = data->ph_ref_object ? dynamic_cast<CPhysicsShellHolder*>(data->ph_ref_object) : nullptr;
+						if (!mtl_pair->CollideSounds.empty() && lewd_sound_budget(lewd_sh))
 						{
 							float volume = collide_volume_min + vel_cret * (collide_volume_max - collide_volume_min) / (
 								_sqrt(mass_limit) * default_l_limit - Pars::vel_cret_sound);

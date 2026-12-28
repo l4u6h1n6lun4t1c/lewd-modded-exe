@@ -46,6 +46,7 @@ IC bool PhOutOfBoundaries(const Fvector& v)
 
 CPHShell::~CPHShell()
 {
+	lewd_oneway_forget(this); // LEWD oneway_contacts
 	m_pKinematics = 0;
 	VERIFY(!isActive());
 
@@ -1913,3 +1914,49 @@ void CPHShell::dbg_draw_geometry    ( float scale, u32 color, Flags32 flags /*= 
 }
 
 #endif
+
+// LEWD oneway_contacts: is body one of this shell's FIXED elements (FixBody: huge mass, a wall to ODE)?
+bool CPHShell::lewd_body_fixed(dBodyID body)
+{
+	for (CPHElement* e : elements)
+		if (e->get_body() == body)
+			return e->isFixed();
+	return false;
+}
+
+// LEWD oneway_contacts: post-step release (CPHWorld::Step end, physics thread). Unfixes every fixed element like
+// physics_shell:unfreeze() / element:release_fixed() (CPHElement::ReleaseFixed: real mass + gravity back), wakes
+// the touched element and raises its speed along n to at least vn (the hull's normal approach speed). The
+// tangential part is left to the next steps' one-way contacts (friction against the moving hull surface).
+u32 CPHShell::lewd_release_fixed_push(dBodyID body, const Fvector& n, float vn)
+{
+	u32 released = 0;
+	for (CPHElement* e : elements)
+	{
+		if (e->isFixed())
+		{
+			e->ReleaseFixed();
+			++released;
+		}
+	}
+	if (!isActive() || !body)
+		return released;
+	for (CPHElement* e : elements)
+	{
+		if (e->get_body() != body)
+			continue;
+		e->Enable();
+		if (_valid(vn) && vn > 0.f)
+		{
+			const dReal* lv = dBodyGetLinearVel(body);
+			const float cur = float(lv[0]) * n.x + float(lv[1]) * n.y + float(lv[2]) * n.z;
+			if (cur < vn)
+			{
+				const float d = vn - cur;
+				dBodySetLinearVel(body, lv[0] + d * n.x, lv[1] + d * n.y, lv[2] + d * n.z);
+			}
+		}
+		break;
+	}
+	return released;
+}

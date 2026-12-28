@@ -245,6 +245,7 @@ void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR e
 	CParticleEffect* C = static_cast<CParticleEffect*>(RImplementation.model_CreatePE(eff_name));
 
 	C->SetHudMode(emitter->GetHudMode());
+	C->SetScale(emitter->GetScale());       // LEWD B5
 
 	Fmatrix M;
 	M.identity();
@@ -278,6 +279,7 @@ void CParticleGroup::SItem::StartFreeChild(CParticleEffect* emitter, LPCSTR nm, 
 {
 	CParticleEffect* C = static_cast<CParticleEffect*>(RImplementation.model_CreatePE(nm));
 	C->SetHudMode(emitter->GetHudMode());
+	C->SetScale(emitter->GetScale());       // LEWD B5
 	if (!C->IsLooped())
 	{
 		Fmatrix M;
@@ -743,4 +745,18 @@ BOOL CParticleGroup::GetLiveUpdate()
 	}
 
 	return FALSE;
+}
+
+
+// LEWD B5: particle scale from Lua (children started later copy their emitter's scale, see StartRelatedChild / Free)
+void CParticleGroup::SetScale(float s)
+{
+	// (A has no particle onframe_lock: group updates run on the main thread here)
+	for (SItem& item : items)
+	{
+		xr_vector<dxRender_Visual*> vis;
+		item.GetVisuals(vis);
+		for (dxRender_Visual* v : vis)
+			if (v) static_cast<CParticleEffect*>(v)->SetScale(s);
+	}
 }

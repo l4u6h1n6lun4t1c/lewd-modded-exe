@@ -12,9 +12,12 @@
 
 using namespace luabind;
 
+void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
+
 #pragma optimize("s",on)
 void CScriptHit::script_register(lua_State* L)
 {
+	lewd_engine_feature_add("hit_world_point"); // LEWD: hit:set_world_point(v)
 	module(L)
 	[
 		class_<CScriptHit>("hit")
@@ -43,5 +46,8 @@ void CScriptHit::script_register(lua_State* L)
 		.def(constructor<const CScriptHit *>())
 		.def("bone", &CScriptHit::set_bone_name)
 		.property("bone", &CScriptHit::get_bone_name, &CScriptHit::set_bone_name)
+		// LEWD hit_world_point: world impact point for game_object:hit() (sent in the hit bone's space)
+		.def("set_world_point", &CScriptHit::set_world_point)
+		.def("clear_world_point", &CScriptHit::clear_world_point)
 	];
 }

@@ -121,7 +121,9 @@ void CPHObject::Collide()
 				dGeomID motion_ray = ph_world->GetMotionRayGeom();
 				dGeomRayMotionSetGeom(motion_ray, I.dGeom());
 				dGeomRayMotionsSet(motion_ray, (const dReal*)from, (const dReal*)&dir, magnitude);
+				g_lewd_oneway_site = 2; // LEWD oneway_contacts: per-path counters
 				NearCallback(this, obj2, motion_ray, obj2->dSpacedGeom());
+				g_lewd_oneway_site = 0;
 			}
 		}
 	}
@@ -162,8 +164,27 @@ void CPHObject::CollideDynamics()
 			}
 		}
 
-		if (CPHCollideValidator::DoCollide(*this, *obj2)) NearCallback(this, obj2, dSpacedGeom(), obj2->dSpacedGeom());
+		if (CPHCollideValidator::DoCollide(*this, *obj2) && !lewd_ignore_light_pair(this, obj2))
+		{
+			g_lewd_oneway_site = 1; // LEWD oneway_contacts: per-path counters
+			NearCallback(this, obj2, dSpacedGeom(), obj2->dSpacedGeom());
+			g_lewd_oneway_site = 0;
+		}
 	}
+}
+
+// LEWD ignore_light: a shell with lewd_ignore_light_kg > 0 does not collide with dynamic shells lighter than that
+static IC bool lewd_ignore_light_one(CPHObject* a, CPHObject* b)
+{
+	if (a->lewd_ignore_light_kg <= 0.f)
+		return false;
+	const float m = b->lewd_total_mass();
+	return m > 0.f && m < a->lewd_ignore_light_kg;
+}
+
+bool lewd_ignore_light_pair(CPHObject* a, CPHObject* b)
+{
+	return lewd_ignore_light_one(a, b) || lewd_ignore_light_one(b, a);
 }
 
 void CPHObject::reinit_single()

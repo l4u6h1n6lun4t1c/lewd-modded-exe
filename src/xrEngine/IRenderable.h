@@ -26,6 +26,9 @@ public:
 		ShaderBus::object_values* bus_values = nullptr;
 	} renderable;
 	static_assert(sizeof(renderable) == 96, "renderable grew");
+	// LEWD B12: may be left out of the main pass by the camera occlusion fade (set by physic objects).
+	// Kept outside `renderable`, whose size upstream pins at 96 bytes.
+	bool lewd_occl_fade = false;
 
 public:
 	IRenderable();

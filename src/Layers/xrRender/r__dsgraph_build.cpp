@@ -59,6 +59,35 @@ ICF bool R4FullDetailRejectStatic(dxRender_Visual* pVisual, bool normalPhase)
 #endif
 }
 
+// LEWD B12 camera occlusion fade: main pass only (shadows stay), sphere-capsule test, no level change
+// Two steps: the cheap sphere-capsule test rejects almost everything, then the leaf's own box (world AABB
+// for statics, model-space box placed by the object's xform for dynamics) must really cross the line.
+// Per leaf, so a big model only loses the parts that are in the way.
+// MT port: the main view is the graph manager with fl_normal set (shadow/cascade/light managers have it off).
+static IC bool lewd_occl_skip_static(const dxRender_Visual* v)
+{
+	const SLewdCamOcclusion& o = g_lewd_cam_occlusion;
+	const bool tree = (v->Type == MT_TREE_ST || v->Type == MT_TREE_PM);
+	if (!tree)
+	{
+		if (!(o.static_radius_max > 0.f && v->vis.sphere.R <= o.static_radius_max))
+			return false;
+		if (v->shader._get() && v->shader->E[0]._get() && v->shader->E[0]->flags.bLandscape)
+			return false; // terrain is never cut
+	}
+	const bool hit = lewd_cam_occlusion_hit(v->vis.sphere.P, v->vis.sphere.R) && lewd_cam_occlusion_hit_box(v->vis.box, nullptr);
+	return lewd_cam_occlusion_hold(v, hit);
+}
+
+static IC bool lewd_occl_skip_dynamic(IRenderable* O, const dxRender_Visual* v, const Fvector& center, const Fmatrix* xform)
+{
+	const SLewdCamOcclusion& o = g_lewd_cam_occlusion;
+	if (!o.dynamic || !O || !O->lewd_occl_fade)
+		return false;
+	const bool hit = lewd_cam_occlusion_hit(center, v->vis.sphere.R) && lewd_cam_occlusion_hit_box(v->vis.box, xform);
+	return lewd_cam_occlusion_hold(v, hit);
+}
+
 void CDSGraphManager::r_dsgraph_insert_dynamic(dxRender_Visual *pVisual, Fmatrix* xform)
 {
 	Fvector Center;
@@ -99,6 +128,10 @@ void CDSGraphManager::r_dsgraph_insert_dynamic(dxRender_Visual *pVisual, Fmatrix
         return;
     }
 
+
+	if (g_lewd_cam_occlusion.enabled && i_mask[CDSGraphManager::fl_normal] && !get_HUD() &&
+		lewd_occl_skip_dynamic(val_pObject, pVisual, Center, xform))
+		return;
 
 	float distSQ;
 	float SSA = CalcSSA(distSQ, Center, pVisual);
@@ -347,6 +380,9 @@ extern float ps_r__ssaDISCARD_exp;
 extern float ps_r__ssaDISCARD_fade_k;
 void CDSGraphManager::r_dsgraph_insert_static(dxRender_Visual *pVisual)
 {
+	if (g_lewd_cam_occlusion.enabled && i_mask[CDSGraphManager::fl_normal] && lewd_occl_skip_static(pVisual))
+		return;
+
 	if (m_static_seen.find(pVisual) != m_static_seen.end())
 	{
 		if (PortalTraverseDbg_Enabled())
