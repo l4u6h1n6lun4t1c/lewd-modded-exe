@@ -11,6 +11,29 @@ inline bool lewd_autotest()
 	return on;
 }
 
+// Game time per frame in test mode, in ms: "-lewd_autotest_frame_ms <n>" (4..100), default 33 (30 fps).
+// Lets a bench check how vehicles feel at high fps (e.g. 7 = ~144 fps). Videos still play back at 30 fps,
+// so a smaller step records slow motion. Plain -rs_constant_fps without test mode keeps 33 ms.
+inline unsigned lewd_autotest_frame_ms()
+{
+	static const unsigned ms = []() -> unsigned
+	{
+		const char* a = strstr(GetCommandLineA(), "-lewd_autotest_frame_ms");
+		if (!a)
+			return 33;
+		a += strlen("-lewd_autotest_frame_ms");
+		while (*a == ' ' || *a == '=')
+			++a;
+		unsigned v = 0;
+		while (*a >= '0' && *a <= '9' && v < 1000)
+			v = v * 10 + unsigned(*a++ - '0');
+		if (v < 4 || v > 100)
+			return 33;
+		return v;
+	}();
+	return ms;
+}
+
 // Off-screen spot for the game window: just right of every monitor, so it renders but is never seen.
 inline void lewd_autotest_window_pos(int& x, int& y)
 {
