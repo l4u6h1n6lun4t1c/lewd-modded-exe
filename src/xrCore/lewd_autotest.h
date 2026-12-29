@@ -11,10 +11,10 @@ inline bool lewd_autotest()
 	return on;
 }
 
-// Game time per frame in test mode, in ms: "-lewd_autotest_frame_ms <n>" (4..100), default 33 (30 fps).
+// Start value of the test-mode frame step, in ms: "-lewd_autotest_frame_ms <n>" (4..100), default 33 (30 fps).
 // Lets a bench check how vehicles feel at high fps (e.g. 7 = ~144 fps). Videos still play back at 30 fps,
 // so a smaller step records slow motion. Plain -rs_constant_fps without test mode keeps 33 ms.
-inline unsigned lewd_autotest_frame_ms()
+inline unsigned lewd_autotest_frame_ms_flag()
 {
 	static const unsigned ms = []() -> unsigned
 	{
@@ -89,5 +89,15 @@ inline bool lewd_autotest_audio_capture()
 // Game-clock audio capture: samples written to game_audio.wav so far (-1 = not capturing). Lives in xrCore.
 #ifdef XRCORE_API
 XRCORE_API extern volatile __int64 g_lewd_audio_samples;
+// Console variable lewd_autotest_frame_ms (test mode only; 0 = not set, use the command-line start value). Lives in xrCore.
+XRCORE_API extern int g_lewd_autotest_frame_ms;
+// Game time per frame in test mode, read every frame, so a bench can switch 33/16/7 ms within one game start.
+inline unsigned lewd_autotest_frame_ms()
+{
+	const int v = g_lewd_autotest_frame_ms;
+	return (v >= 4 && v <= 100) ? unsigned(v) : lewd_autotest_frame_ms_flag();
+}
+#else
+inline unsigned lewd_autotest_frame_ms() { return lewd_autotest_frame_ms_flag(); }
 #endif
 static const int lewd_autotest_audio_rate = 48000;
