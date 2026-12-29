@@ -5,6 +5,7 @@
 #include "x_ray.h"
 #include "xr_ioconsole.h"
 #include "xr_ioc_cmd.h"
+#include "../xrCore/lewd_autotest.h"
 //#include "fbasicvisual.h"
 #include "cameramanager.h"
 #include "environment.h"
@@ -1249,6 +1250,13 @@ void CCC_Register()
 	CMD4(CCC_Float, "g_dispersion_base", &g_dispersion_base, 0.0f, 5.0f);
 	CMD4(CCC_Float, "g_dispersion_factor", &g_dispersion_factor, 0.1f, 10.0f);
 	CMD4(CCC_Integer, "g_ai_unlimited_ammo", &g_ai_unlimited_ammo, 0, 1);
+
+	// LEWD AUTOTEST: settable frame step (ms of game time per frame), test mode only; starts at the flag value
+	if (lewd_autotest())
+	{
+		g_lewd_autotest_frame_ms = int(lewd_autotest_frame_ms_flag());
+		CMD4(CCC_Integer, "lewd_autotest_frame_ms", &g_lewd_autotest_frame_ms, 4, 100);
+	}
 
 	// Render device states
 	CMD4(CCC_Integer, "r__supersample", &ps_r__Supersample, 1, 4);
