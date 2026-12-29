@@ -227,3 +227,5 @@ BOOL DllMainXrCore(HANDLE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvReserved
 
 // LEWD AUTOTEST: game-clock audio capture position (see lewd_autotest.h)
 XRCORE_API volatile __int64 g_lewd_audio_samples = -1;
+// LEWD AUTOTEST: console lewd_autotest_frame_ms (0 = use -lewd_autotest_frame_ms or 33)
+XRCORE_API int g_lewd_autotest_frame_ms = 0;
