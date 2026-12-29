@@ -871,7 +871,7 @@ void CRenderDevice::FrameMove()
 					;
 				now = s_next;
 			}
-			s_next = now + 33.0;
+			s_next = now + double(lewd_autotest_frame_ms());
 		}
 
 		// 20ms = 50fps
@@ -880,10 +880,12 @@ void CRenderDevice::FrameMove()
 		//dwTimeDelta = 20;
 		//dwTimeGlobal += 20;
 		// 33ms = 30fps
-		fTimeDelta = 0.033f;
-		fTimeGlobal += 0.033f;
-		dwTimeDelta = 33;
-		dwTimeGlobal += 33;
+		// LEWD AUTOTEST: -lewd_autotest_frame_ms sets the step (default 33 ms)
+		const u32 step_ms = lewd_autotest() ? lewd_autotest_frame_ms() : 33;
+		fTimeDelta = float(step_ms) / 1000.f;
+		fTimeGlobal += fTimeDelta;
+		dwTimeDelta = step_ms;
+		dwTimeGlobal += step_ms;
 	}
 	else
 	{
