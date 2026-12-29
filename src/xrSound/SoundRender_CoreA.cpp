@@ -578,18 +578,18 @@ bool CSoundRender_CoreA::get_output_loudness(float& momentary, float& short_term
 	return true;
 }
 
-// LEWD AUTOTEST: one game frame (33 ms) of sound into the WAV
+// LEWD AUTOTEST: one game frame (-lewd_autotest_frame_ms, default 33 ms) of sound into the WAV
 void CSoundRender_CoreA::lewd_frame_end()
 {
 	if (!lewd_loopback || !lewd_wav || !lewd_render || !pDevice)
 		return;
 	static short buf[lewd_autotest_audio_rate / 10 * 2];
-	const int n = lewd_autotest_audio_rate * 33 / 1000;     // 1584 frames = the fixed game step
+	const int n = int(lewd_autotest_audio_rate * lewd_autotest_frame_ms() / 1000); // the fixed game step (1584 at 33 ms)
 	((LPALCRENDERSAMPLESSOFT)lewd_render)(pDevice, buf, n);
 	fwrite(buf, sizeof(short) * 2, n, lewd_wav);
 	g_lewd_audio_samples += n;
 	if (lewd_game_clock && lewd_snd_clock > 0.f)
-		lewd_snd_clock += 0.033f;
+		lewd_snd_clock += float(lewd_autotest_frame_ms()) / 1000.f;
 }
 
 void CSoundRender_CoreA::lewd_wav_close()
