@@ -931,6 +931,7 @@ public:
 		float exit_speed;
 		bool die_exit = false; // crew_detach_to_die: kept on the seat list at the exit point until Die() lands
 		u32 die_until = 0; // ms; the death never landed by then -> normal living detach
+		u8 die_diag = 0; // DIAG: waiting frames logged
 		shared_str dead_anim; // crew_set_dead_pose: shot in the seat = held in this motion, no ragdoll until released
 	};
 	// a dead body held in its seat (crew_set_dead_pose / crew_hold_dead): carried by the seat bone, no ragdoll
@@ -1022,6 +1023,7 @@ private:
 	void crew_place(SCrewSeat& s, CAI_Stalker* npc);
 	void crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant = false);
 	void crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones);
+	void crew_die_exit_diag(SCrewSeat& s, CAI_Stalker* npc, LPCSTR tag); // DIAG
 	void crew_apply_hidden(SCrewSeat& s, CAI_Stalker* npc, bool hide);
 	void crew_seat_world(const SCrewSeat& s, Fmatrix& out);
 	Fvector crew_default_exit(const SCrewSeat& s);

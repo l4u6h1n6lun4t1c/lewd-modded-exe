@@ -296,7 +296,15 @@ void CCar::crew_update()
 				npc->detach_Holder(); // erases m_crew[i]
 				continue;
 			}
+			const bool diag = s.die_diag < 3;
+			if (diag)
+			{
+				++s.die_diag;
+				crew_die_exit_diag(s, npc, "wait_in");
+			}
 			crew_die_exit_place(s, npc, false);
+			if (diag)
+				crew_die_exit_diag(s, npc, "wait_out");
 			++i;
 			continue;
 		}
@@ -767,7 +775,9 @@ bool CCar::crew_detach_to_die(CScriptGameObject* npc_obj, const Fvector& exit_po
 	s->die_exit = true;
 	s->die_until = Device.dwTimeGlobal + crew_die_exit_ms;
 	s->dying = true; // no dead pose / hold for this death
+	crew_die_exit_diag(*s, npc, "pre");
 	crew_die_exit_place(*s, npc, true);
+	crew_die_exit_diag(*s, npc, "call");
 	return true;
 }
 
@@ -839,6 +849,59 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 		K->CalculateBones_Invalidate();
 		K->CalculateBones(TRUE);
 	}
+}
+
+// DIAG (bench only): what the body is made of in the frames around crew_detach_to_die. One line per call, < 1 KB.
+void CCar::crew_die_exit_diag(SCrewSeat& s, CAI_Stalker* npc, LPCSTR tag)
+{
+	IKinematics* K = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr;
+	IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!K)
+		return;
+	Fmatrix W;
+	crew_seat_world(s, W);
+	float wh, wp, wb, xh, xp, xb;
+	W.getHPB(wh, wp, wb);
+	npc->XFORM().getHPB(xh, xp, xb);
+	string1024 b;
+	int n = xr_sprintf(b, "[LEWD crew] DIAG %s %d f%u: seatW hpb %.0f %.0f %.0f y %.2f | xform hpb %.0f %.0f %.0f y %.2f | bones obj y/z:",
+	    tag, npc->ID(), Device.dwFrame, rad2deg(wh), rad2deg(wp), rad2deg(wb), W.c.y, rad2deg(xh), rad2deg(xp), rad2deg(xb),
+	    npc->XFORM().c.y);
+	LPCSTR names[] = {"bip01_pelvis", "bip01_l_foot", "bip01_r_foot", "bip01_head"};
+	LPCSTR shorts[] = {"pel", "lf", "rf", "head"};
+	for (int i = 0; i < 4; ++i)
+	{
+		const u16 id = K->LL_BoneID(names[i]);
+		if (id == BI_NONE)
+			continue;
+		const Fvector& p = K->LL_GetTransform(id).c;
+		Fvector w;
+		npc->XFORM().transform_tiny(w, p);
+		n += xr_sprintf(b + n, sizeof(b) - n, " %s %.2f/%.2f w%.2f", shorts[i], p.y, p.z, w.y);
+	}
+	CCharacterPhysicsSupport* cps = npc->character_physics_support();
+	n += xr_sprintf(b + n, sizeof(b) - n, " | ik %s%s | blends:", cps && cps->ik_controller() ? "on" : "none",
+	    cps && cps->ik_controller() && cps->ik_controller()->lewd_off ? "(off)" : "");
+	if (A)
+	{
+		struct lst : public IterateBlendsCallback
+		{
+			char* b; int* n; int cnt = 0; MotionID body, legs;
+			void operator()(CBlend& B) override
+			{
+				if (cnt++ >= 10 || *n > 900)
+					return;
+				LPCSTR who = B.motionID == body ? "B" : (B.motionID == legs ? "L" : "-");
+				*n += xr_sprintf(b + *n, 1024 - *n, " %s%u:%u p%u a%.2f/%.2f t%.2f/%.2f", who, B.motionID.slot, B.motionID.idx,
+				    B.bone_or_part, B.blendAmount, B.blendPower, B.timeCurrent, B.timeTotal);
+			}
+		} l;
+		l.b = b; l.n = &n;
+		if (s.anim_body.size()) l.body = A->ID_Cycle_Safe(s.anim_body);
+		if (s.anim_legs.size()) l.legs = A->ID_Cycle_Safe(s.anim_legs);
+		A->LL_IterateBlends(l);
+	}
+	Msg("%s", b);
 }
 
 bool CCar::crew_detach_default(CScriptGameObject* npc_obj)
@@ -1018,7 +1081,9 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	if (s->die_exit)
 	{
 		// crew_detach_to_die: the ragdoll is built in this Die() from the seat pose at the exit point
+		crew_die_exit_diag(*s, npc, "die_in");
 		crew_die_exit_place(*s, npc, true);
+		crew_die_exit_diag(*s, npc, "die_out");
 		Msg("[LEWD crew] detach_to_die %d: died at the exit point in the seat pose", npc->ID());
 		return;
 	}
