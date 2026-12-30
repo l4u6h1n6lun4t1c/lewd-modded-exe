@@ -280,6 +280,10 @@ int ik_shift_object = 1;
 
 void CIKLimbsController::Calculate()
 {
+	// LEWD Winter: a lifted skeleton (packed snow) stands above the real ground the legs would reach for: no foot IK
+	if (IKinematics* lk = m_object->Visual() ? m_object->Visual()->dcast_PKinematics() : nullptr)
+		if (lk->LL_GetRootLift() != 0.f)
+			return;
 	Fmatrix& obj = m_object->XFORM();
 #ifdef	DEBUG
 	if( ph_dbg_draw_mask1.test( phDbgDrawIKSHiftObject ) )

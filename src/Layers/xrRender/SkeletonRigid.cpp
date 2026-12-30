@@ -93,7 +93,8 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	RDEVICE.Statistic->Animation.Begin();
 #endif
 
-	Bone_Calculate(bones->at(iRoot), &Fidentity);
+	Fmatrix lewd_root; // LEWD Winter: optional root lift (packed snow)
+	Bone_Calculate(bones->at(iRoot), LewdRootParent(lewd_root));
 #ifdef DEBUG
 	check_kinematics				(this, dbg_name.c_str() );
 	RDEVICE.Statistic->Animation.End	();
@@ -217,7 +218,8 @@ void CKinematics::BoneChain_Calculate(const CBoneData* bd, CBoneInstance& bi, u8
 	}
 	if (SelfID == LL_GetBoneRoot())
 	{
-		CLBone(bd, bi, &Fidentity, mask_channel);
+		Fmatrix lewd_root; // LEWD Winter: same root lift as CalculateBones
+		CLBone(bd, bi, LewdRootParent(lewd_root), mask_channel);
 		//restore callback	
 		bi.set_callback(bi.callback_type(), bc, bi.callback_param(), ow);
 		return;
