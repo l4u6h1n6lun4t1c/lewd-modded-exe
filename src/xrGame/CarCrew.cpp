@@ -1081,6 +1081,13 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
+	if (!npc->g_Alive() && s.die_exit && s.exit_speed <= 0.f)
+	{
+		// crew_detach_to_die with no exit push: the script throws the body itself (lewd_aw_crew topple, 250 ms) - no seat
+		// death launch cap and no velocity set on the ragdoll's first frame
+		crew_processing_check();
+		return;
+	}
 	if (!npc->g_Alive())
 	{
 		if (crew_blasts().find(s.npc_id) == crew_blasts().end())
