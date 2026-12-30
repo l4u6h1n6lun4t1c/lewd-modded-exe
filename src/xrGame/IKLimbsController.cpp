@@ -371,6 +371,8 @@ void _stdcall CIKLimbsController::IKVisualCallback(IKinematics* K)
 		{
 			if(CIKLimbsController* ik = Sh->character_ik_controller())
 			{
+				if (ik->lewd_off)
+					return;
 			    if(!Sh->m_pPhysicsShell)
 			    {
 				    Fvector ce;
