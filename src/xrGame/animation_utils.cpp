@@ -35,7 +35,7 @@ void anim_bone_fix::callback(CBoneInstance* BI)
 	R_ASSERT2(_valid( BI->mTransform ), "anim_bone_fix::	callback");
 }
 
-void anim_bone_fix::fix(u16 bone_id, IKinematics& K)
+bool anim_bone_fix::fix(u16 bone_id, IKinematics& K)
 {
 	//return;
 	VERIFY(&K);
@@ -45,12 +45,24 @@ void anim_bone_fix::fix(u16 bone_id, IKinematics& K)
 
 	VERIFY(!bi.callback());
 
-	bone = &bi;
 	CBoneData& bd = K.LL_GetData(bone_id);
+	CBoneInstance& pi = K.LL_GetBoneInstance(bd.GetParentID());
 
-	parent = &K.LL_GetBoneInstance(bd.GetParentID());
-	matrix.mul_43(Fmatrix().invert(parent->mTransform), bi.mTransform);
+	// LEWD: a hidden bone (set_bone_visible, cut off limb) has a zero size transform. Inverting it divides by zero
+	// and the callback below stops the game, so such a bone keeps its normal calculation.
+	Fmatrix parent_inv;
+	if (!parent_inv.invert_b(pi.mTransform))
+		return false;
+	Fmatrix m;
+	m.mul_43(parent_inv, bi.mTransform);
+	if (!_valid(m))
+		return false;
+
+	bone = &bi;
+	parent = &pi;
+	matrix.set(m);
 	bi.set_callback(bctCustom, callback, this, TRUE);
+	return true;
 }
 
 void anim_bone_fix::refix()

@@ -9718,6 +9718,9 @@
     <ClCompile Include="CarLights.cpp">
       <Filter>Core\Client\Objects\vehicles\Car</Filter>
     </ClCompile>
+    <ClCompile Include="CarCrew.cpp">
+      <Filter>Core\Client\Objectsehicles\Car</Filter>
+    </ClCompile>
     <ClCompile Include="CarScript.cpp">
       <Filter>Core\Client\Objects\vehicles\Car</Filter>
     </ClCompile>

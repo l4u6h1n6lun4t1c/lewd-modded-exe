@@ -41,6 +41,8 @@ struct dSurfaceParameters;
 
 class CScriptEntityAction;
 class car_memory;
+class CAI_Stalker;
+class CScriptGameObject;
 
 class CCar :
 	public CEntity,
@@ -898,6 +900,133 @@ public:
     float VisualCamera_GetRotXCur() { return -m_visual_camera.m_cur_x_rot; }
     float VisualCamera_GetRotYCur() { return -m_visual_camera.m_cur_y_rot; }
 #endif
+
+/*----------------------------------------------------------------------------------------------------
+    LEWD vehicle crew (CarCrew.cpp): NPCs sitting on seat bones, separate from Owner()
+----------------------------------------------------------------------------------------------------*/
+public:
+	struct SCrewSeat
+	{
+		u16 npc_id;
+		u16 bone;
+		shared_str bone_name;
+		Fvector off_pos; // seat offset in bone space
+		Fvector off_hpb; // radians
+		shared_str anim_body;
+		shared_str anim_legs;
+		bool hidden;
+		bool hidden_applied;
+		bool was_visible_for_ai;
+		bool exit_set;
+		Fvector exit_pos; // world
+		bool dying; // killed by the car's explosion, death event pending
+		float belt_force; // > 0: dead body is held at the seat until this force (N) is needed
+		u32 capsule_cl_bits; // the capsule's collide class bits before seating (restored on detach)
+		bool capsule_cl_saved;
+		// crew_set_exit (die in the seat, ragdoll at the exit point): a death while attached puts the body at exit_pos,
+		// visible, optionally switched to death_anim first (the ragdoll is built from that pose, not the seated one),
+		// and gives the ragdoll exit_speed m/s outward on its first frame
+		bool exit_death;
+		shared_str exit_anim;
+		float exit_speed;
+		shared_str dead_anim; // crew_set_dead_pose: shot in the seat = held in this motion, no ragdoll until released
+	};
+	// a dead body held in its seat (crew_set_dead_pose / crew_hold_dead): carried by the seat bone, no ragdoll
+	struct SCrewHold
+	{
+		SCrewSeat seat;
+		void* visual; // the visual the pose was played on (a visual change plays it again)
+		bool releasing; // waiting for the ragdoll, then the car's velocity and collide group go on it
+	};
+	// SKETCH 2026-12-13 (not built): short fall into the dead pose. M163 #4 showed a 1-frame snap with the engine's own
+	// cycle mixing, so the dead cycle is played WITHOUT mixing and a bone callback slerps each bone's LOCAL transform from
+	// a snapshot of the last living frame (look-at turns included) to the dead pose over crew_dead_blend_ms.
+	struct SCrewPoseBlend;
+	struct SCrewPoseBlendBone
+	{
+		SCrewPoseBlend* owner;
+		u16 bone;
+	};
+	struct SCrewPoseBlend
+	{
+		u16 npc_id;
+		void* visual; // the visual the snapshot belongs to (a new visual drops the blend without touching bones)
+		IKinematics* K;
+		u32 t0, dur; // ms
+		xr_vector<Fmatrix> from; // per bone, local to its parent
+		xr_vector<SCrewPoseBlendBone> bones; // callback params (stable: the vector is never resized after setup)
+	};
+	static void _BCL crew_pose_blend_cb(CBoneInstance* B);
+	struct SCrewBelt
+	{
+		u16 npc_id;
+		u16 bone;
+		Fvector off_pos;
+		float break_force; // 0 = no spring, only the car's velocity on the first frame the ragdoll exists
+		u32 until; // Device.dwTimeGlobal limit
+		bool vel_applied;
+		u32 over_since; // 0 = within limits; else time the force / distance limit was first exceeded
+		bool anchor_set; // anchor = pelvis position at death in seat-bone space (else the seat foot point)
+		Fvector anchor;
+		bool grouped; // ragdoll shares the car's collide group (ignores its own car)
+		u32 grouped_at; // Device.dwTimeGlobal when grouped (kept at least crew_ragdoll_group_min ms)
+		bool out_vel_set; // exit death: out_vel on the first ragdoll frame instead of the car's velocity at the seat
+		Fvector out_vel;
+	};
+
+	// Lua
+	bool crew_attach(CScriptGameObject* npc, LPCSTR seat_bone, LPCSTR anim_body, LPCSTR anim_legs, bool hidden);
+	bool crew_detach(CScriptGameObject* npc, const Fvector& exit_pos);
+	bool crew_detach_default(CScriptGameObject* npc);
+	bool crew_set_offset(CScriptGameObject* npc, const Fvector& pos, const Fvector& hpb_deg);
+	bool crew_set_hidden(CScriptGameObject* npc, bool hidden);
+	bool crew_set_anims(CScriptGameObject* npc, LPCSTR anim_body, LPCSTR anim_legs);
+	bool crew_seatbelt(CScriptGameObject* npc, float break_force);
+	bool crew_set_exit(CScriptGameObject* npc, const Fvector& exit_pos, LPCSTR death_anim, float out_speed);
+	bool crew_set_exit2(CScriptGameObject* npc, const Fvector& exit_pos) { return crew_set_exit(npc, exit_pos, "", 1.5f); }
+	bool crew_has(CScriptGameObject* npc);
+	bool crew_set_dead_pose(CScriptGameObject* npc, LPCSTR anim);
+	bool crew_hold_dead(CScriptGameObject* npc, LPCSTR seat_bone, LPCSTR anim, const Fvector& pos, const Fvector& hpb_deg);
+	bool crew_release_dead(CScriptGameObject* npc);
+	bool crew_dead_held(CScriptGameObject* npc);
+	u32 crew_count() const { return (u32)m_crew.size(); }
+	void crew_kill_all_lua() { crew_kill_all(crew_killer_id(nullptr)); }
+	void crew_release_belts() { m_crew_belts.clear(); crew_processing_check(); }
+	// engine
+	void crew_on_npc_detach(CAI_Stalker* npc); // called by CAI_Stalker::detach_Holder
+	void crew_on_npc_before_die(CAI_Stalker* npc); // called by CAI_Stalker::Die before the ragdoll
+	SCrewSeat* crew_find(u16 npc_id);
+	static void crew_blast_tick(CAI_Stalker* npc); // dead crew after the car blew up: cap the launch (CAI_Stalker::UpdateCL)
+	const xr_vector<SCrewSeat>& crew() const { return m_crew; }
+
+private:
+	xr_vector<SCrewSeat> m_crew;
+	xr_vector<SCrewBelt> m_crew_belts;
+	xr_vector<SCrewHold> m_crew_holds;
+	xr_vector<SCrewPoseBlend*> m_crew_pose_blends; // SKETCH: owned, deleted by crew_pose_blend_drop
+	static void crew_pose_snapshot(IKinematics* K, xr_vector<Fmatrix>& from);
+	void crew_pose_blend_begin(CAI_Stalker* npc, IKinematics* K, xr_vector<Fmatrix>& from);
+	void crew_pose_blends_update();
+	void crew_pose_blend_drop(u32 i, bool touch_bones);
+	void crew_pose_blends_drop_npc(u16 npc_id, bool touch_bones);
+	bool m_crew_processing = false;
+	u16 m_crew_last_hitter = u16(-1);
+	u16 m_crew_killer = u16(-1);
+	void crew_update();
+	void crew_place(SCrewSeat& s, CAI_Stalker* npc);
+	void crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant = false);
+	void crew_apply_hidden(SCrewSeat& s, CAI_Stalker* npc, bool hide);
+	void crew_seat_world(const SCrewSeat& s, Fmatrix& out);
+	Fvector crew_default_exit(const SCrewSeat& s);
+	Fvector crew_point_vel(const Fvector& world_point);
+	void crew_belts_update();
+	void crew_holds_update();
+	SCrewHold* crew_hold_find(u16 npc_id);
+	bool crew_dead_pose(CAI_Stalker* npc, const shared_str& anim, bool instant);
+	void crew_release_all();
+	void crew_kill_all(u16 who_id);
+	u16 crew_killer_id(CObject* who);
+	void crew_processing_check();
 
 public:
 DECLARE_SCRIPT_REGISTER_FUNCTION

@@ -36,6 +36,7 @@ private:
 	void RecursiveBonesCheck(u16 id);
 
 protected:
+	void SetCrewHoldFlag(bool v); // LEWD vehicle crew: CSE_PHSkeleton::flCrewHold for the next save
 	void LoadNetState(NET_Packet& P);
 	void UnsplitSingle(CPHSkeleton* SO);
 

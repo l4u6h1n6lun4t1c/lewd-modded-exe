@@ -9,12 +9,39 @@ using namespace luabind;
 #pragma optimize("s",on)
 void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
 
+// LEWD vehicle crew: overloads instead of default args, and the crew list as a table built on the caller's state
+static bool car_crew_attach2(CCar* c, CScriptGameObject* npc, LPCSTR bone) { return c->crew_attach(npc, bone, "", "", false); }
+static bool car_crew_attach4(CCar* c, CScriptGameObject* npc, LPCSTR bone, LPCSTR body, LPCSTR legs) { return c->crew_attach(npc, bone, body, legs, false); }
+static bool car_crew_attach5(CCar* c, CScriptGameObject* npc, LPCSTR bone, LPCSTR body, LPCSTR legs, bool hidden) { return c->crew_attach(npc, bone, body, legs, hidden); }
+static ::luabind::object car_crew_list(CCar* c, lua_State* L)
+{
+	::luabind::object t = ::luabind::newtable(L);
+	int n = 1;
+	for (const CCar::SCrewSeat& s : c->crew())
+	{
+		::luabind::object e = ::luabind::newtable(L);
+		e["id"] = s.npc_id;
+		e["seat"] = s.bone_name.c_str();
+		e["hidden"] = s.hidden;
+		e["anim_body"] = s.anim_body.c_str();
+		e["anim_legs"] = s.anim_legs.c_str();
+		e["belt"] = s.belt_force;
+		e["dying"] = s.dying;
+		t[n++] = e;
+	}
+	return t;
+}
+
 void CCar::script_register(lua_State* L)
 {
 #ifdef CAR_NEW
 	lewd_engine_feature_add("car_contact"); // LEWD B2
 	lewd_engine_feature_add("car_drive_input"); // LEWD B13
 #endif
+	lewd_engine_feature_add("vehicle_crew"); // LEWD vehicle crew
+	lewd_engine_feature_add("vehicle_crew_exit"); // LEWD vehicle crew: crew_set_exit (die at the exit point, death pose)
+	lewd_engine_feature_add("vehicle_crew_exit_end"); // crew_set_exit plays the death clip from its last frame (any motion)
+	lewd_engine_feature_add("vehicle_crew_dead_pose"); // crew_set_dead_pose / crew_hold_dead / crew_release_dead / crew_dead_held
 	module(L)
 	[
 #ifdef CAR_NEW
@@ -110,6 +137,27 @@ void CCar::script_register(lua_State* L)
 		// LEWD B13: drive input for driverless cars (no-op, returns false, while an actor owns the car)
 		.def("SetDriveInput", &CCar::SetDriveInput)
 #endif
+		// LEWD vehicle crew (CarCrew.cpp)
+		.def("crew_attach", &car_crew_attach2)
+		.def("crew_attach", &car_crew_attach4)
+		.def("crew_attach", &car_crew_attach5)
+		.def("crew_detach", &CCar::crew_detach)
+		.def("crew_detach", &CCar::crew_detach_default)
+		.def("crew_list", &car_crew_list, raw<2>())
+		.def("crew_count", &CCar::crew_count)
+		.def("crew_has", &CCar::crew_has)
+		.def("crew_set_offset", &CCar::crew_set_offset)
+		.def("crew_set_hidden", &CCar::crew_set_hidden)
+		.def("crew_set_anims", &CCar::crew_set_anims)
+		.def("crew_seatbelt", &CCar::crew_seatbelt)
+		.def("crew_set_exit", &CCar::crew_set_exit)
+		.def("crew_set_exit", &CCar::crew_set_exit2)
+		.def("crew_set_dead_pose", &CCar::crew_set_dead_pose)
+		.def("crew_hold_dead", &CCar::crew_hold_dead)
+		.def("crew_release_dead", &CCar::crew_release_dead)
+		.def("crew_dead_held", &CCar::crew_dead_held)
+		.def("crew_kill_all", &CCar::crew_kill_all_lua)
+		.def("crew_release_belts", &CCar::crew_release_belts)
 		.def(constructor<>())
 	];
 }

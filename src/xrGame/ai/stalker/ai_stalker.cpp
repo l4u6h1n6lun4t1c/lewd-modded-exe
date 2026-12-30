@@ -13,6 +13,7 @@
 #include "../../hit.h"
 #include "../../phdestroyable.h"
 #include "../../CharacterPhysicsSupport.h"
+#include "../../Car.h"
 #include "../../script_entity_action.h"
 #include "../../game_level_cross_table.h"
 #include "../../game_graph.h"
@@ -621,6 +622,13 @@ void CAI_Stalker::Die(CObject* who)
 	                                                     .m_storage.property(ObjectHandlerSpace::eWorldPropertyStrapped)
 		&& !::Random.randI(0, 2);
 
+#ifdef HOLDERCUSTOM_NEW
+	// LEWD vehicle crew: final seat pose (or exit point for hidden seats) before the ragdoll is made
+	if (CCar *crew_car = smart_cast<CCar *>(m_holder))
+		crew_car->crew_on_npc_before_die(this);
+	if (character_physics_support()->dead_held())
+		m_hammer_is_clutched = false; // the dead action fires until the weapon can drop: never while held
+#endif
 	inherited::Die(who);
 #ifdef HOLDERCUSTOM_NEW
 	detach_Holder();
@@ -1018,6 +1026,10 @@ void CAI_Stalker::UpdateCL()
 {
 #if XRCORE_PROFILER == PROFILER_OPTICK
 	++g_prof_stalker_updates;
+#endif
+#ifdef HOLDERCUSTOM_NEW
+	if (!g_Alive())
+		CCar::crew_blast_tick(this); // LEWD vehicle crew: capped launch of crew killed by their car's explosion
 #endif
 	{
 		{
@@ -1736,10 +1748,32 @@ bool CAI_Stalker::attach_Holder(CHolderCustom *holder)
 	return false;
 }
 
+// LEWD vehicle crew: the car (CarCrew.cpp) places the NPC each frame and plays the seat anims;
+// m_holder makes the stalker's own animation / sight / XFORM code stand aside like on a stationary MG.
+bool CAI_Stalker::attach_Crew(CCar *car)
+{
+	if (!car || m_holder || !g_Alive())
+		return false;
+	m_holder = car;
+	animation().clear_script_animations();
+	movement().set_movement_type(eMovementTypeStand);
+	movement().set_mental_state(eMentalStateFree);
+	movement().set_body_state(eBodyStateStand);
+	return true;
+}
+
 void CAI_Stalker::detach_Holder()
 {
 	if (m_holder == nullptr)
 		return;
+
+	if (CCar *car = smart_cast<CCar *>(m_holder))
+	{
+		// crew seat: never CCar::detach_Actor (that is the driver, maybe the player)
+		m_holder = nullptr;
+		car->crew_on_npc_detach(this);
+		return;
+	}
 
 #ifdef STATIONARYMGUN_NEW
 	CWeaponStatMgun *stm = smart_cast<CWeaponStatMgun *>(m_holder);

@@ -386,6 +386,8 @@ void CCar::net_Destroy()
 	}
 #endif
 
+	crew_release_all(); // LEWD vehicle crew
+
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
 	if (m_bone_steer != BI_NONE)
 	{
@@ -660,6 +662,7 @@ void CCar::VisualUpdate(float fov)
 
 	UpdateExhausts();
 	m_lights.Update();
+	crew_update(); // LEWD vehicle crew: seat transforms from this frame's shell + bones
 }
 
 void CCar::renderable_Render(IDSGraphManager* DM)
@@ -712,6 +715,8 @@ void CCar::Hit(SHit* pHDS)
 	//{
 	//	CExplosive::SetInitiator(HDS.who->ID());
 	//}
+	if (HDS.who && HDS.who->ID() != ID())
+		m_crew_last_hitter = HDS.who->ID(); // LEWD vehicle crew: kill credit
 	WheelHit(HDS.damage(), HDS.bone(), HDS.hit_type);
 	DoorHit(HDS.damage(), HDS.bone(), HDS.hit_type);
 	float hitScale = 1.f, woundScale = 1.f;
@@ -2108,6 +2113,8 @@ void CCar::CarExplode()
 		if (A->g_Alive() <= 0.f)A->character_physics_support()->movement()->DestroyCharacter();
 	}
 
+	crew_kill_all(crew_killer_id(nullptr)); // LEWD vehicle crew: nobody survives the car
+
 	if (CPHDestroyable::CanDestroy())
 		CPHDestroyable::Destroy(ID(), "physic_destroyable_object");
 
@@ -2327,6 +2334,14 @@ void CCar::net_Relcase(CObject* O)
 	inherited::net_Relcase(O);
 	if (m_memory)
 		m_memory->remove_links(O);
+	// LEWD vehicle crew: drop entries of an object that goes away
+	for (u32 i = 0; i < m_crew.size();)
+		if (m_crew[i].npc_id == O->ID()) m_crew.erase(m_crew.begin() + i); else ++i;
+	for (u32 i = 0; i < m_crew_belts.size();)
+		if (m_crew_belts[i].npc_id == O->ID()) m_crew_belts.erase(m_crew_belts.begin() + i); else ++i;
+	for (u32 i = 0; i < m_crew_holds.size();)
+		if (m_crew_holds[i].seat.npc_id == O->ID()) m_crew_holds.erase(m_crew_holds.begin() + i); else ++i;
+	crew_pose_blends_drop_npc(O->ID(), false); // SKETCH: the visual goes with the object
 }
 
 void CCar::ASCUpdate()
@@ -2377,6 +2392,7 @@ u32 CCar::ExplodeTime()
 
 void CCar::Die(CObject* who)
 {
+	m_crew_killer = crew_killer_id(who); // LEWD vehicle crew
 	inherited::Die(who);
 	CarExplode();
 }
