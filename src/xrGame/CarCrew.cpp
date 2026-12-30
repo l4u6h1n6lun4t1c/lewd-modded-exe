@@ -777,7 +777,53 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	if (cps && cps->movement())
 		cps->movement()->SetPosition(s.exit_pos);
-	crew_animate(s, npc, bones);
+	// awmt7: aboard the pelvis is 0.07-0.17 m above the lower foot, in the waiting frame it was 0.25-0.61 m (half stretched).
+	// A hidden seat gets its cycles with mixing while invisible and an invisible visual is never animated, and the legs
+	// cycle is always played mixed, so the seat cycles can sit at a low weight under the stalker's old stand blends. On the
+	// first placement (bones) both seat cycles are played again WITHOUT mixing (legs first, so the body one is not stopped
+	// by it), and on every frame of the wait they are held at full weight, so the last living frame is the seat pose.
+	IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
+	MotionID body, legs;
+	if (A && s.anim_body.size())
+		body = A->ID_Cycle_Safe(s.anim_body);
+	if (A && s.anim_legs.size())
+		legs = A->ID_Cycle_Safe(s.anim_legs);
+	if (A && bones)
+	{
+		if (npc->animation_movement_controlled())
+			npc->destroy_anim_mov_ctrl();
+		if (legs.valid())
+		{
+			A->PlayCycle(legs, FALSE);
+			npc->animation().legs().animation(legs);
+		}
+		if (body.valid())
+		{
+			A->PlayCycle(body, FALSE);
+			npc->animation().torso().animation(body);
+		}
+	}
+	else if (!A)
+		crew_animate(s, npc, false);
+	if (A && (body.valid() || legs.valid()))
+	{
+		struct full : public IterateBlendsCallback
+		{
+			MotionID body, legs;
+			bool both = false;
+			void operator()(CBlend& B) override
+			{
+				if ((body.valid() && B.motionID == body) || (legs.valid() && B.motionID == legs))
+					B.blendAmount = B.blendPower; // full weight now, no fade-in
+				else if (both)
+					B.blendAmount = 0.f; // body + legs cover the whole skeleton: leftovers (stand, idle) have no say
+			}
+		} cb;
+		cb.body = body;
+		cb.legs = legs;
+		cb.both = body.valid() && legs.valid();
+		A->LL_IterateBlends(cb);
+	}
 	if (!bones)
 		return;
 	if (IKinematics* K = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr)
