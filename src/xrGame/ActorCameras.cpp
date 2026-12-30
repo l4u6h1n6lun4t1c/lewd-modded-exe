@@ -639,6 +639,10 @@ void CActor::cam_Update(float dt, float fFOV)
 	}
 
 	Fvector point = {0, CurrentHeight + current_ik_cam_shift, 0};
+	// LEWD Winter: the eye follows a lifted skeleton (packed snow); never while in a vehicle
+	if (!Holder())
+		if (IKinematics* lk = Visual() ? Visual()->dcast_PKinematics() : nullptr)
+			point.y += lk->LL_GetRootLift();
 	float anchor_y = point.y; // eye height on the capsule axis, before lean (anchored sweep camera collision)
 	Fvector dangle = {0, 0, 0};
 	Fmatrix xform;

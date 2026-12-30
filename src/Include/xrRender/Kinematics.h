@@ -125,6 +125,12 @@ public:
 	virtual void						DebugRender			(Fmatrix& XFORM) = 0;
 #endif
 	virtual shared_str getDebugName() = 0;
+
+	// LEWD Winter (packed snow): lift the whole skeleton by y metres above the object's origin. Rendering, hit
+	// boxes, bone positions and attachments follow; physics capsule, XFORM and AI paths stay on the real ground.
+	// 0 = off (default). Set from Lua with game_object:set_root_lift().
+	virtual void LL_SetRootLift(float y) = 0;
+	virtual float LL_GetRootLift() = 0;
 };
 
 IC IKinematics* PKinematics(IRenderVisual* V) { return V ? V->dcast_PKinematics() : 0; }

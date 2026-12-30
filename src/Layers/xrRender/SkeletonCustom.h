@@ -411,6 +411,25 @@ public:
 #endif
 protected:
 	virtual shared_str getDebugName() { return dbg_name; }
+
+	// LEWD Winter: see IKinematics::LL_SetRootLift
+	float m_lewd_root_lift;
+	virtual void LL_SetRootLift(float y)
+	{
+		if (!_valid(y)) y = 0.f;
+		clamp(y, -2.f, 2.f);
+		if (_abs(y - m_lewd_root_lift) < EPS_S) return;
+		m_lewd_root_lift = y;
+		CalculateBones_Invalidate();
+	}
+	virtual float LL_GetRootLift() { return m_lewd_root_lift; }
+	// the parent matrix of the root bone: identity, or a lift by m_lewd_root_lift
+	IC Fmatrix* LewdRootParent(Fmatrix& tmp) const
+	{
+		if (m_lewd_root_lift == 0.f) return const_cast<Fmatrix*>(&Fidentity);
+		tmp.translate(0.f, m_lewd_root_lift, 0.f);
+		return &tmp;
+	}
 public:
 
 	// General "Visual" stuff

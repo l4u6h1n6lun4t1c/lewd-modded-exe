@@ -38,12 +38,14 @@
 #include <luabind/copy_policy.hpp> // LEWD B3: get_bone_rotation returns a copied vector or nil
 void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
 #include "shader_bus_script.h"
+#include "lewd_root_lift.h"
 
 using namespace luabind;
 
 class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject> &&instance)
 {
 	lewd_engine_feature_add("lua_bone_rotation"); // LEWD B3
+	lewd_engine_feature_add("root_lift"); // LEWD Winter packed snow
 	return std::move(instance)
 		.def("add_sound",
 		     SAFE_WRAP((u32 (CScriptGameObject::*)(LPCSTR, u32, ESoundTypes, u32, u32, u32))(&CScriptGameObject::add_sound)))
@@ -57,6 +59,9 @@ class_<CScriptGameObject> script_register_game_object2(class_<CScriptGameObject>
 		// LEWD t80: per-object base colour tint (shader_bus lane obj_lewd_tint, applied in pack_gbuffer)
 		.def("set_visual_tint", &lewd_set_visual_tint)
 		.def("clear_visual_tint", &lewd_clear_visual_tint)
+		// LEWD Winter: lift the skeleton above the real ground (packed snow)
+		.def("set_root_lift", &lewd_set_root_lift)
+		.def("get_root_lift", &lewd_get_root_lift)
 		.def("set_sound_mask", SAFE_WRAP(&CScriptGameObject::set_sound_mask))
 		.def("play_sound", SAFE_WRAP((void (CScriptGameObject::*)(u32))(&CScriptGameObject::play_sound)))
 		.def("play_sound", SAFE_WRAP((void (CScriptGameObject::*)(u32, u32))(&CScriptGameObject::play_sound)))

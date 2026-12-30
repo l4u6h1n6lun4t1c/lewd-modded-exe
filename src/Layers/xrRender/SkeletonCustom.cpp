@@ -102,6 +102,7 @@ CKinematics::CKinematics()
 
 	m_is_original_lod = false;
 	UCalc_ThisFrame = false;
+	m_lewd_root_lift = 0.f;
 }
 
 CKinematics::~CKinematics()
