@@ -30,6 +30,7 @@
 #include "level.h"
 #include "script_game_object.h"
 #include "CharacterPhysicsSupport.h"
+#include "IKLimbsController.h"
 #include "PHMovementControl.h"
 #include "../xrphysics/PHCollideValidator.h"
 #include "../xrphysics/icollidevalidator.h"
@@ -289,6 +290,9 @@ void CCar::crew_update()
 				Msg("! [LEWD crew] detach_to_die %d: still alive after %u ms, normal detach", npc->ID(), crew_die_exit_ms);
 				s.die_exit = false;
 				s.dying = false;
+				if (CCharacterPhysicsSupport* cps = npc->character_physics_support())
+					if (cps->ik_controller())
+						cps->ik_controller()->lewd_off = false;
 				npc->detach_Holder(); // erases m_crew[i]
 				continue;
 			}
@@ -777,6 +781,10 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	if (cps && cps->movement())
 		cps->movement()->SetPosition(s.exit_pos);
+	// no foot IK on the seat pose at the exit: it pulled the seated feet to the ground and stretched the legs. Set again
+	// each frame (a visual change makes a new controller); the ragdoll skips IK anyway, the 1.5 s way out turns it back on
+	if (cps && cps->ik_controller())
+		cps->ik_controller()->lewd_off = true;
 	// awmt7: aboard the pelvis is 0.07-0.17 m above the lower foot, in the waiting frame it was 0.25-0.61 m (half stretched).
 	// A hidden seat gets its cycles with mixing while invisible and an invisible visual is never animated, and the legs
 	// cycle is always played mixed, so the seat cycles can sit at a low weight under the stalker's old stand blends. On the
