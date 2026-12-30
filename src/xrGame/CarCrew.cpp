@@ -845,17 +845,22 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 		K->CalculateBones(TRUE);
 		// the tilted pose may reach under the exit point (the origin sits there, not the lowest bone): lift the body so
 		// its lowest bone is 3 cm above it. Only ever raised, so a pose that already clears the ground stays put.
+		// body bones only (bip01_*, visible): the root / bip01 helpers and attachment bones sit at or ahead of the origin and,
+		// turned with the seat tilt, reached 0.2-0.3 m under the lowest limb, so f8ded91e raised the body that much too high
 		const u16 n = K->LL_BoneCount();
 		float low = flt_max;
 		for (u16 b = 0; b < n; ++b)
 		{
+			LPCSTR bn = K->LL_BoneName_dbg(b);
+			if (!bn || 0 != strncmp(bn, "bip01_", 6) || !K->LL_GetBoneVisible(b))
+				continue;
 			Fvector p;
 			npc->XFORM().transform_tiny(p, K->LL_GetTransform(b).c);
 			if (p.y < low)
 				low = p.y;
 		}
 		const float need = s.exit_pos.y + 0.03f - low;
-		if (n && need > 0.f && need < 2.f)
+		if (low < flt_max && need > 0.f && need < 2.f)
 		{
 			s.die_lift += need;
 			npc->XFORM().c.y += need;
@@ -1043,6 +1048,8 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	{
 		// crew_detach_to_die: the ragdoll is built in this Die() from the seat pose at the exit point
 		crew_die_exit_place(*s, npc, true);
+		if (CCharacterPhysicsSupport* cps = npc->character_physics_support())
+			cps->lewd_no_death_motion = true; // a recent blast hit would pick a death_anims clip and change the pose
 		Msg("[LEWD crew] detach_to_die %d: died at the exit point in the seat pose", npc->ID());
 		return;
 	}

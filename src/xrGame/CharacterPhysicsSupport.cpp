@@ -623,6 +623,13 @@ void CCharacterPhysicsSupport::KillHit(SHit& H)
 	CAI_Stalker* const holder = m_EntityAlife.cast_stalker();
 	if (holder && (holder->wounded() || holder->movement().current_params().cover()))
 		m = MotionID();
+	if (lewd_no_death_motion)
+	{
+		if (m.valid())
+			Msg("[LEWD crew] detach_to_die %d: hit death motion skipped (ragdoll from the seat pose)", m_EntityAlife.ID());
+		m = MotionID(); // LEWD vehicle crew: ragdoll from the seat pose at the exit point
+	}
+
 
 	if (m.valid()) //&& cmp( prev_pose, mXFORM ) 
 	{
