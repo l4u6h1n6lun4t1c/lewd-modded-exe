@@ -20,6 +20,7 @@
 #include "game_object_space.h"
 #include "material_manager.h"
 #include "game_base_space.h"
+#include "lewd_root_lift.h"
 
 #define SMALL_ENTITY_RADIUS		0.6f
 #define BLOOD_MARKS_SECT		"bloody_marks"
@@ -212,6 +213,7 @@ void CEntityAlive::shedule_Update(u32 dt)
 {
 	PROF_EVENT(PROF_CAT(GameLogic));
 	inherited::shedule_Update(dt);
+	lewd_root_lift_guard(this); // LEWD Winter: no lift in a holder (car seat, mounted gun)
 
 	//condition update with the game time pass
 	conditions().UpdateConditionTime();
@@ -321,6 +323,8 @@ void CEntityAlive::OnEvent(NET_Packet& P, u16 type)
 
 void CEntityAlive::Die(CObject* who)
 {
+	// LEWD Winter: drop any root lift (packed snow) at once, before the ragdoll is built from the bones
+	lewd_root_lift_clear(this);
 	if (IsGameTypeSingle())
 		RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
 	inherited::Die(who);
