@@ -23,6 +23,9 @@ public:
 	void PlayLegs(CBlend* b);
 	void Update();
 	float Shift() { return _object_shift.shift(); }
+	// LEWD vehicle crew: no foot IK while a crew member waits at the exit point in his seat pose (crew_detach_to_die);
+	// the feet of a seat pose reached for the ground and stretched the legs (awmt7: pelvis 0.25-0.61 m over the foot)
+	bool lewd_off = false;
 private:
 	void Calculate();
 	void LimbCalculate(SCalculateData& cd);
