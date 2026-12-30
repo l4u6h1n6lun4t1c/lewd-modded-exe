@@ -163,9 +163,9 @@ void ensure_shaders()
 	s_shaders_version = ver;
 
 	// stock deferred model shader, compiled for the SKIN_0 vertex layout (see header comment)
-	const s32 prev_skinning = RImplementation.m_skinning;
+	const int prev_skinning = Engine.External.GetSkinningMode();   // MT: skinning mode lives in Engine.External
 	const bool prev_hud = RImplementation.hud_loading;
-	RImplementation.shader_option_skinning(0);
+	Engine.External.SetSkinningMode(0);
 	RImplementation.hud_loading = false;
 	for (u32 m = 0; m < CLewdDebris::MAX_MATERIALS; ++m)
 	{
@@ -176,7 +176,7 @@ void ensure_shaders()
 			s_shaders[m].create(M.shader, M.texture);
 		}
 	}
-	RImplementation.shader_option_skinning(prev_skinning);
+	Engine.External.SetSkinningMode(prev_skinning);
 	RImplementation.hud_loading = prev_hud;
 }
 
