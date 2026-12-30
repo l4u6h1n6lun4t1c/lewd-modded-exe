@@ -424,9 +424,9 @@ protected:
 	}
 	virtual float LL_GetRootLift() { return m_lewd_root_lift; }
 	// the parent matrix of the root bone: identity, or a lift by m_lewd_root_lift
-	IC const Fmatrix* LewdRootParent(Fmatrix& tmp) const
+	IC Fmatrix* LewdRootParent(Fmatrix& tmp) const
 	{
-		if (m_lewd_root_lift == 0.f) return &Fidentity;
+		if (m_lewd_root_lift == 0.f) return const_cast<Fmatrix*>(&Fidentity);
 		tmp.translate(0.f, m_lewd_root_lift, 0.f);
 		return &tmp;
 	}
