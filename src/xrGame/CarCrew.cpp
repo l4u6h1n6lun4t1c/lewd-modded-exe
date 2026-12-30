@@ -767,6 +767,9 @@ bool CCar::crew_detach_to_die(CScriptGameObject* npc_obj, const Fvector& exit_po
 	s->die_exit = true;
 	s->die_until = Device.dwTimeGlobal + crew_die_exit_ms;
 	s->dying = true; // no dead pose / hold for this death
+	crew_seat_world(*s, s->die_rot);
+	s->die_rot.c.set(0.f, 0.f, 0.f);
+	s->die_lift = 0.f;
 	crew_die_exit_place(*s, npc, true);
 	return true;
 }
@@ -774,13 +777,15 @@ bool CCar::crew_detach_to_die(CScriptGameObject* npc_obj, const Fvector& exit_po
 void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 {
 	crew_apply_hidden(s, npc, false);
-	Fmatrix M;
-	M.setHPB(npc->XFORM().k.getH(), 0.f, 0.f);
-	M.translate_over(s.exit_pos);
+	// the seat frame's full rotation, not an upright one (awdiag2: pitch 52 -> 0 turned the seat pose)
+	Fmatrix M = s.die_rot;
+	Fvector at = s.exit_pos;
+	at.y += s.die_lift;
+	M.c = at;
 	npc->XFORM().set(M);
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	if (cps && cps->movement())
-		cps->movement()->SetPosition(s.exit_pos);
+		cps->movement()->SetPosition(at);
 	// no foot IK on the seat pose at the exit: it pulled the seated feet to the ground and stretched the legs. Set again
 	// each frame (a visual change makes a new controller); the ragdoll skips IK anyway, the 1.5 s way out turns it back on
 	if (cps && cps->ik_controller())
@@ -838,6 +843,25 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 	{
 		K->CalculateBones_Invalidate();
 		K->CalculateBones(TRUE);
+		// the tilted pose may reach under the exit point (the origin sits there, not the lowest bone): lift the body so
+		// its lowest bone is 3 cm above it. Only ever raised, so a pose that already clears the ground stays put.
+		const u16 n = K->LL_BoneCount();
+		float low = flt_max;
+		for (u16 b = 0; b < n; ++b)
+		{
+			Fvector p;
+			npc->XFORM().transform_tiny(p, K->LL_GetTransform(b).c);
+			if (p.y < low)
+				low = p.y;
+		}
+		const float need = s.exit_pos.y + 0.03f - low;
+		if (n && need > 0.f && need < 2.f)
+		{
+			s.die_lift += need;
+			npc->XFORM().c.y += need;
+			if (cps && cps->movement())
+				cps->movement()->SetPosition(npc->XFORM().c);
+		}
 	}
 }
 

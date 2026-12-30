@@ -931,6 +931,11 @@ public:
 		float exit_speed;
 		bool die_exit = false; // crew_detach_to_die: kept on the seat list at the exit point until Die() lands
 		u32 die_until = 0; // ms; the death never landed by then -> normal living detach
+		// crew_detach_to_die: the seat frame's rotation (heading, pitch and roll) when he was put out. awdiag2: the seat clips
+		// are authored in the seat bone's frame (pitched 37-56 deg); an upright XFORM at the exit turned the whole seated
+		// pose (bones unchanged in object space, legs hanging). Kept until Die(), so the ragdoll is built from that pose.
+		Fmatrix die_rot = Fidentity;
+		float die_lift = 0.f; // m above exit_pos so no bone of the tilted pose is under the exit point
 		shared_str dead_anim; // crew_set_dead_pose: shot in the seat = held in this motion, no ragdoll until released
 	};
 	// a dead body held in its seat (crew_set_dead_pose / crew_hold_dead): carried by the seat bone, no ragdoll
