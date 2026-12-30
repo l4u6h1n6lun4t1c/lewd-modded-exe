@@ -843,12 +843,14 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 	{
 		K->CalculateBones_Invalidate();
 		K->CalculateBones(TRUE);
-		// the tilted pose may reach under the exit point (the origin sits there, not the lowest bone): lift the body so
-		// its lowest bone is 3 cm above it. Only ever raised, so a pose that already clears the ground stays put.
+		// put the lowest body bone 3 cm above the exit point, up OR down (the origin sits there, not the lowest bone).
+		// awdiag4 (1e87075c): raise-only left the seat poses whose feet already clear the seat origin hanging 0.21 m
+		// (driver, passengers 1-2, r_foot) or 0.34 m (the others, l_toe0) above the ground.
 		// body bones only (bip01_*, visible): the root / bip01 helpers and attachment bones sit at or ahead of the origin and,
 		// turned with the seat tilt, reached 0.2-0.3 m under the lowest limb, so f8ded91e raised the body that much too high
 		const u16 n = K->LL_BoneCount();
 		float low = flt_max;
+		LPCSTR low_bone = "";
 		for (u16 b = 0; b < n; ++b)
 		{
 			LPCSTR bn = K->LL_BoneName_dbg(b);
@@ -857,10 +859,17 @@ void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
 			Fvector p;
 			npc->XFORM().transform_tiny(p, K->LL_GetTransform(b).c);
 			if (p.y < low)
+			{
 				low = p.y;
+				low_bone = bn;
+			}
 		}
 		const float need = s.exit_pos.y + 0.03f - low;
-		if (low < flt_max && need > 0.f && need < 2.f)
+		if (low < flt_max)
+			Msg("[LEWD crew] detach_to_die %d: lowest body bone %s %.3f m over the exit point, shift %+.3f (lift %.3f)",
+				npc->ID(), low_bone, low - s.exit_pos.y, (_abs(need) < 2.f) ? need : 0.f,
+				s.die_lift + ((_abs(need) < 2.f) ? need : 0.f));
+		if (low < flt_max && _abs(need) > 0.005f && _abs(need) < 2.f)
 		{
 			s.die_lift += need;
 			npc->XFORM().c.y += need;
