@@ -195,6 +195,10 @@ public:
 		R_ASSERT2(false, "Can not assign it");
 	}
 
+	// LEWD vehicle crew (crew_detach_to_die): the next kill builds a free ragdoll from the current pose, no hit death
+	// motion (imotion_position plays a death_anims clip chosen by the hit, so every man shot from one side got the same
+	// pose change in his first dead frame, awdiag3). The fatal impulse is still applied.
+	bool lewd_no_death_motion = false;
 	CCharacterPhysicsSupport(EType atype, CEntityAlive* aentity);
 	virtual ~CCharacterPhysicsSupport();
 private:
