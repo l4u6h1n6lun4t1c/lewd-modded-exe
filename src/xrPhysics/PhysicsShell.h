@@ -236,6 +236,8 @@ XRPHYSICS_API u32 lewd_hull_pass_set(LPCSTR list);
 XRPHYSICS_API u32 lewd_hull_pass_skips();
 extern XRPHYSICS_API int g_lewd_hull_pass_mtl;
 extern XRPHYSICS_API int g_lewd_hull_pass_steep_grass;
+extern XRPHYSICS_API float g_lewd_hull_release_min_mass; // LEWD: fixed pieces released only by hulls >= this (kg)
+XRPHYSICS_API u32 lewd_hull_release_blocked();
 XRPHYSICS_API float NonElasticCollisionEnergy(CPhysicsElement* e1, CPhysicsElement* e2, const Fvector& norm);
 
 // norm - from 2 to 1

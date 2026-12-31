@@ -175,8 +175,35 @@ struct SLewdOnewayPair
 	dBodyID pusher_body; // may be 0 (then the hull counts as not moving)
 	dBodyID pushed_body; // may be 0 (bodyless pushed geom: skipped, nothing to release)
 	CPHObject* pushed_obj;
+	CPHObject* pusher_obj;
 	bool pushed_is_g1;
 };
+
+// LEWD hull release mass (AW 2026-12-31): a FIXED pushed piece is released only by a pusher hull of at least this
+// total shell mass (kg). A lighter hull meets it as a normal wall (plain two-body contact, the hull is stopped), so
+// light vehicles neither tear walls loose nor drive through them. Free (loose) pieces stay one-way for every hull.
+// Console lewd_hull_release_min_mass, 0 = every hull releases (old behaviour). A hull whose mass is unknown (0) counts
+// as heavy. Each pusher's mass is logged once with the verdict.
+XRPHYSICS_API float g_lewd_hull_release_min_mass = 20000.f;
+static u32 g_lewd_hull_release_blocked = 0;
+XRPHYSICS_API u32 lewd_hull_release_blocked() { return g_lewd_hull_release_blocked; }
+static xr_vector<CPHObject*> g_lewd_hull_mass_logged;
+static IC bool lewd_hull_releases(CPHObject* pusher)
+{
+	if (g_lewd_hull_release_min_mass <= 0.f || !pusher)
+		return true;
+	const float m = pusher->lewd_total_mass();
+	const bool heavy = !(m > 0.f) || m >= g_lewd_hull_release_min_mass;
+	if (std::find(g_lewd_hull_mass_logged.begin(), g_lewd_hull_mass_logged.end(), pusher) == g_lewd_hull_mass_logged.end())
+	{
+		if (g_lewd_hull_mass_logged.size() > 256)
+			g_lewd_hull_mass_logged.clear();
+		g_lewd_hull_mass_logged.push_back(pusher);
+		Msg("[LEWD oneway] pusher hull mass %.0f kg: %s fixed pieces (limit %.0f kg)", m,
+			heavy ? "releases" : "stopped by", g_lewd_hull_release_min_mass);
+	}
+	return heavy;
+}
 
 int g_lewd_oneway_site = 0;
 
@@ -338,6 +365,7 @@ static IC bool lewd_oneway_pair(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomI
 		p.pusher_body = dGeomGetBody(g1);
 		p.pushed_body = dGeomGetBody(g2);
 		p.pushed_obj = o2;
+		p.pusher_obj = o1;
 		p.pushed_is_g1 = false;
 	}
 	else if (o2->lewd_oneway_pusher && o1->lewd_oneway_pushed)
@@ -345,6 +373,7 @@ static IC bool lewd_oneway_pair(dxGeomUserData* ud1, dxGeomUserData* ud2, dGeomI
 		p.pusher_body = dGeomGetBody(g2);
 		p.pushed_body = dGeomGetBody(g1);
 		p.pushed_obj = o1;
+		p.pusher_obj = o2;
 		p.pushed_is_g1 = true;
 	}
 	else
@@ -592,7 +621,14 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 		{
 			// LEWD oneway_contacts: pusher (hull) x pushed (piece) never gets a joint that acts on the hull
 			SLewdOnewayPair lewd_ow;
-			const bool lewd_is_ow = lewd_oneway_pair(usr_data_1, usr_data_2, g1, g2, lewd_ow);
+			bool lewd_is_ow = lewd_oneway_pair(usr_data_1, usr_data_2, g1, g2, lewd_ow);
+			// light hull x fixed piece: a normal contact (the wall stops the hull), not one-way
+			if (lewd_is_ow && lewd_ow.pushed_body && lewd_ow.pushed_obj->lewd_body_fixed(lewd_ow.pushed_body) &&
+				!lewd_hull_releases(lewd_ow.pusher_obj))
+			{
+				lewd_is_ow = false;
+				++g_lewd_hull_release_blocked;
+			}
 			if (lewd_is_ow)
 			{
 				++g_lewd_oneway_stats.skipped_hull_reactions;
