@@ -149,6 +149,7 @@ static ::luabind::object lewd_oneway_stats_lua(lua_State* L)
 	t["fixed_releases"] = int(s.fixed_releases);
 	t["skipped_hull_reactions"] = int(s.skipped_hull_reactions);
 	t["fixed_skipped"] = int(s.fixed_skipped);
+	t["hull_release_blocked"] = int(lewd_hull_release_blocked()); // light hull x fixed piece: normal contacts
 	t["site_dynamic"] = int(s.site_dynamic); // per-path pusher/pushed pairs
 	t["site_raymotion"] = int(s.site_raymotion);
 	t["site_other"] = int(s.site_other);

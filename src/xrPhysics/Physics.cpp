@@ -112,7 +112,12 @@ IC void add_contact_body_effector(dBodyID body, const dContact& c, SGameMtl* mat
 static SLewdOnewayStats g_lewd_oneway_stats = {};
 
 XRPHYSICS_API void lewd_oneway_stats_get(SLewdOnewayStats& out) { out = g_lewd_oneway_stats; }
-XRPHYSICS_API void lewd_oneway_stats_reset() { ZeroMemory(&g_lewd_oneway_stats, sizeof(g_lewd_oneway_stats)); }
+static u32 g_lewd_hull_release_blocked = 0; // LEWD hull release mass (below)
+XRPHYSICS_API void lewd_oneway_stats_reset()
+{
+	ZeroMemory(&g_lewd_oneway_stats, sizeof(g_lewd_oneway_stats));
+	g_lewd_hull_release_blocked = 0;
+}
 
 struct SLewdOnewayRelease
 {
@@ -185,7 +190,6 @@ struct SLewdOnewayPair
 // Console lewd_hull_release_min_mass, 0 = every hull releases (old behaviour). A hull whose mass is unknown (0) counts
 // as heavy. Each pusher's mass is logged once with the verdict.
 XRPHYSICS_API float g_lewd_hull_release_min_mass = 20000.f;
-static u32 g_lewd_hull_release_blocked = 0;
 XRPHYSICS_API u32 lewd_hull_release_blocked() { return g_lewd_hull_release_blocked; }
 static xr_vector<CPHObject*> g_lewd_hull_mass_logged;
 static IC bool lewd_hull_releases(CPHObject* pusher)
@@ -622,12 +626,16 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 			// LEWD oneway_contacts: pusher (hull) x pushed (piece) never gets a joint that acts on the hull
 			SLewdOnewayPair lewd_ow;
 			bool lewd_is_ow = lewd_oneway_pair(usr_data_1, usr_data_2, g1, g2, lewd_ow);
-			// light hull x fixed piece: a normal contact (the wall stops the hull), not one-way
-			if (lewd_is_ow && lewd_ow.pushed_body && lewd_ow.pushed_obj->lewd_body_fixed(lewd_ow.pushed_body) &&
+			// light hull x fixed (or bodyless) piece: a normal contact (the wall stops the hull), not one-way.
+			// Bodyless counts too: the one-way path skips it with no joint and has nothing to release, so a light
+			// hull drove through it (AW 2026-12-31_1546, BTR-82A 17.6 m through standing walls).
+			if (lewd_is_ow && (!lewd_ow.pushed_body || lewd_ow.pushed_obj->lewd_body_fixed(lewd_ow.pushed_body)) &&
 				!lewd_hull_releases(lewd_ow.pusher_obj))
 			{
 				lewd_is_ow = false;
-				++g_lewd_hull_release_blocked;
+				if (0 == g_lewd_hull_release_blocked++)
+					Msg("[LEWD oneway] light hull met a fixed piece (%s): normal contact, the wall holds",
+						lewd_ow.pushed_body ? "fixed body" : "no body");
 			}
 			if (lewd_is_ow)
 			{
