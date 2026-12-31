@@ -30,6 +30,7 @@
 #include "level.h"
 #include "script_game_object.h"
 #include "CharacterPhysicsSupport.h"
+#include "IKLimbsController.h"
 #include "PHMovementControl.h"
 #include "../xrphysics/PHCollideValidator.h"
 #include "../xrphysics/icollidevalidator.h"
@@ -264,6 +265,8 @@ void CCar::crew_animate(SCrewSeat& s, CAI_Stalker* npc, bool instant)
 	npc->movement().set_desired_direction(0);
 }
 
+static const u32 crew_die_exit_ms = 1500; // crew_detach_to_die: way out when the death never lands
+
 void CCar::crew_update()
 {
 	if (m_crew.empty() && m_crew_belts.empty() && m_crew_holds.empty() && m_crew_pose_blends.empty())
@@ -277,6 +280,24 @@ void CCar::crew_update()
 		{
 			// object gone without a detach (should not happen): drop the entry
 			m_crew.erase(m_crew.begin() + i);
+			continue;
+		}
+		if (npc->g_Alive() && s.die_exit)
+		{
+			if (Device.dwTimeGlobal > s.die_until)
+			{
+				// the death never landed: nobody stays frozen in a seat pose at the door
+				Msg("! [LEWD crew] detach_to_die %d: still alive after %u ms, normal detach", npc->ID(), crew_die_exit_ms);
+				s.die_exit = false;
+				s.dying = false;
+				if (CCharacterPhysicsSupport* cps = npc->character_physics_support())
+					if (cps->ik_controller())
+						cps->ik_controller()->lewd_off = false;
+				npc->detach_Holder(); // erases m_crew[i]
+				continue;
+			}
+			crew_die_exit_place(s, npc, false);
+			++i;
 			continue;
 		}
 		if (npc->g_Alive())
@@ -731,6 +752,133 @@ bool CCar::crew_detach(CScriptGameObject* npc_obj, const Fvector& exit_pos)
 	return true;
 }
 
+// script path for crew killed at the exit (lewd_aw_crew): CEntity::KillEntity only sends GE_DIE, the death lands a frame
+// later. A plain living detach stood the NPC up for that frame (awmt4). Here he stays on the seat list (m_holder keeps the
+// stalker's own animation / XFORM code aside) at the exit point in his seat pose until Die(); then the exit-death path
+// builds the ragdoll there.
+bool CCar::crew_detach_to_die(CScriptGameObject* npc_obj, const Fvector& exit_pos)
+{
+	CAI_Stalker* npc = crew_stalker(npc_obj);
+	SCrewSeat* s = npc ? crew_find(npc->ID()) : nullptr;
+	if (!s || !npc->g_Alive())
+		return false;
+	s->exit_set = true;
+	s->exit_pos = exit_pos;
+	s->die_exit = true;
+	s->die_until = Device.dwTimeGlobal + crew_die_exit_ms;
+	s->dying = true; // no dead pose / hold for this death
+	crew_seat_world(*s, s->die_rot);
+	s->die_rot.c.set(0.f, 0.f, 0.f);
+	s->die_lift = 0.f;
+	crew_die_exit_place(*s, npc, true);
+	return true;
+}
+
+void CCar::crew_die_exit_place(SCrewSeat& s, CAI_Stalker* npc, bool bones)
+{
+	crew_apply_hidden(s, npc, false);
+	// the seat frame's full rotation, not an upright one (awdiag2: pitch 52 -> 0 turned the seat pose)
+	Fmatrix M = s.die_rot;
+	Fvector at = s.exit_pos;
+	at.y += s.die_lift;
+	M.c = at;
+	npc->XFORM().set(M);
+	CCharacterPhysicsSupport* cps = npc->character_physics_support();
+	if (cps && cps->movement())
+		cps->movement()->SetPosition(at);
+	// no foot IK on the seat pose at the exit: it pulled the seated feet to the ground and stretched the legs. Set again
+	// each frame (a visual change makes a new controller); the ragdoll skips IK anyway, the 1.5 s way out turns it back on
+	if (cps && cps->ik_controller())
+		cps->ik_controller()->lewd_off = true;
+	// awmt7: aboard the pelvis is 0.07-0.17 m above the lower foot, in the waiting frame it was 0.25-0.61 m (half stretched).
+	// A hidden seat gets its cycles with mixing while invisible and an invisible visual is never animated, and the legs
+	// cycle is always played mixed, so the seat cycles can sit at a low weight under the stalker's old stand blends. On the
+	// first placement (bones) both seat cycles are played again WITHOUT mixing (legs first, so the body one is not stopped
+	// by it), and on every frame of the wait they are held at full weight, so the last living frame is the seat pose.
+	IKinematicsAnimated* A = npc->Visual() ? npc->Visual()->dcast_PKinematicsAnimated() : nullptr;
+	MotionID body, legs;
+	if (A && s.anim_body.size())
+		body = A->ID_Cycle_Safe(s.anim_body);
+	if (A && s.anim_legs.size())
+		legs = A->ID_Cycle_Safe(s.anim_legs);
+	if (A && bones)
+	{
+		if (npc->animation_movement_controlled())
+			npc->destroy_anim_mov_ctrl();
+		if (legs.valid())
+		{
+			A->PlayCycle(legs, FALSE);
+			npc->animation().legs().animation(legs);
+		}
+		if (body.valid())
+		{
+			A->PlayCycle(body, FALSE);
+			npc->animation().torso().animation(body);
+		}
+	}
+	else if (!A)
+		crew_animate(s, npc, false);
+	if (A && (body.valid() || legs.valid()))
+	{
+		struct full : public IterateBlendsCallback
+		{
+			MotionID body, legs;
+			bool both = false;
+			void operator()(CBlend& B) override
+			{
+				if ((body.valid() && B.motionID == body) || (legs.valid() && B.motionID == legs))
+					B.blendAmount = B.blendPower; // full weight now, no fade-in
+				else if (both)
+					B.blendAmount = 0.f; // body + legs cover the whole skeleton: leftovers (stand, idle) have no say
+			}
+		} cb;
+		cb.body = body;
+		cb.legs = legs;
+		cb.both = body.valid() && legs.valid();
+		A->LL_IterateBlends(cb);
+	}
+	if (!bones)
+		return;
+	if (IKinematics* K = npc->Visual() ? npc->Visual()->dcast_PKinematics() : nullptr)
+	{
+		K->CalculateBones_Invalidate();
+		K->CalculateBones(TRUE);
+		// put the lowest body bone 3 cm above the exit point, up OR down (the origin sits there, not the lowest bone).
+		// awdiag4 (1e87075c): raise-only left the seat poses whose feet already clear the seat origin hanging 0.21 m
+		// (driver, passengers 1-2, r_foot) or 0.34 m (the others, l_toe0) above the ground.
+		// body bones only (bip01_*, visible): the root / bip01 helpers and attachment bones sit at or ahead of the origin and,
+		// turned with the seat tilt, reached 0.2-0.3 m under the lowest limb, so f8ded91e raised the body that much too high
+		const u16 n = K->LL_BoneCount();
+		float low = flt_max;
+		LPCSTR low_bone = "";
+		for (u16 b = 0; b < n; ++b)
+		{
+			LPCSTR bn = K->LL_BoneName_dbg(b);
+			if (!bn || 0 != strncmp(bn, "bip01_", 6) || !K->LL_GetBoneVisible(b))
+				continue;
+			Fvector p;
+			npc->XFORM().transform_tiny(p, K->LL_GetTransform(b).c);
+			if (p.y < low)
+			{
+				low = p.y;
+				low_bone = bn;
+			}
+		}
+		const float need = s.exit_pos.y + 0.03f - low;
+		if (low < flt_max)
+			Msg("[LEWD crew] detach_to_die %d: lowest body bone %s %.3f m over the exit point, shift %+.3f (lift %.3f)",
+				npc->ID(), low_bone, low - s.exit_pos.y, (_abs(need) < 2.f) ? need : 0.f,
+				s.die_lift + ((_abs(need) < 2.f) ? need : 0.f));
+		if (low < flt_max && _abs(need) > 0.005f && _abs(need) < 2.f)
+		{
+			s.die_lift += need;
+			npc->XFORM().c.y += need;
+			if (cps && cps->movement())
+				cps->movement()->SetPosition(npc->XFORM().c);
+		}
+	}
+}
+
 bool CCar::crew_detach_default(CScriptGameObject* npc_obj)
 {
 	CAI_Stalker* npc = crew_stalker(npc_obj);
@@ -905,6 +1053,15 @@ void CCar::crew_on_npc_before_die(CAI_Stalker* npc)
 	SCrewSeat* s = crew_find(npc->ID());
 	if (!s)
 		return;
+	if (s->die_exit)
+	{
+		// crew_detach_to_die: the ragdoll is built in this Die() from the seat pose at the exit point
+		crew_die_exit_place(*s, npc, true);
+		if (CCharacterPhysicsSupport* cps = npc->character_physics_support())
+			cps->lewd_no_death_motion = true; // a recent blast hit would pick a death_anims clip and change the pose
+		Msg("[LEWD crew] detach_to_die %d: died at the exit point in the seat pose", npc->ID());
+		return;
+	}
 	// (take 10 freeze removed: a deactivated character is destroyed normally when the ragdoll is made)
 	if (s->hidden || s->exit_death)
 	{
@@ -1018,6 +1175,13 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 
 	CCharacterPhysicsSupport* cps = npc->character_physics_support();
 	CPHMovementControl* mvm = cps ? cps->movement() : nullptr;
+	if (!npc->g_Alive() && s.die_exit && s.exit_speed <= 0.f)
+	{
+		// crew_detach_to_die with no exit push: the script throws the body itself (lewd_aw_crew topple, 250 ms) - no seat
+		// death launch cap and no velocity set on the ragdoll's first frame
+		crew_processing_check();
+		return;
+	}
 	if (!npc->g_Alive())
 	{
 		if (crew_blasts().find(s.npc_id) == crew_blasts().end())
@@ -1031,9 +1195,9 @@ void CCar::crew_on_npc_detach(CAI_Stalker* npc)
 			bl.seat = true;
 			crew_blasts()[s.npc_id] = bl;
 		}
-		if (s.exit_death)
+		if (s.exit_death || s.die_exit)
 		{
-			// crew_set_exit: ragdoll at the exit point, pushed outward from the seat (horizontal) + a little up
+			// crew_set_exit / crew_detach_to_die: ragdoll at the exit point, pushed outward from the seat (horizontal) + a little up
 			Fmatrix SW;
 			crew_seat_world(s, SW);
 			Fvector out;
