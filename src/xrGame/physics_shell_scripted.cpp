@@ -1,6 +1,7 @@
 #include "pch_script.h"
 
 #include "physics_shell_scripted.h"
+#include "../xrEngine/Stats.h" // LEWD rubble diag
 
 #include "physics_element_scripted.h"
 #include "physics_joint_scripted.h"
@@ -157,6 +158,40 @@ static ::luabind::object lewd_oneway_stats_lua(lua_State* L)
 }
 
 static void lewd_oneway_stats_reset_lua() { lewd_oneway_stats_reset(); }
+
+// LEWD rubble cost diagnostic: lewd_rubble_diag(reset) -> per-frame averages since the last reset (PhysicObject.cpp)
+// plus the engine's rs_stats timers (filled only while rs_stats is on).
+void lewd_rubble_diag_get(u32& frames, u32& upd_calls, u32& upd_rest, float& upd_ms, u32& rnd_main, u32& rnd_shadow, bool reset);
+static ::luabind::object lewd_rubble_diag_lua(lua_State* L, bool reset)
+{
+	u32 frames, uc, ur, rm, rs;
+	float ums;
+	lewd_rubble_diag_get(frames, uc, ur, ums, rm, rs, reset);
+	const float f = frames ? float(frames) : 1.f;
+	::luabind::object t = ::luabind::newtable(L);
+	t["frames"] = int(frames);
+	t["phobj_updates"] = uc / f; // CPhysicObject::UpdateCL calls per frame
+	t["phobj_resting"] = ur / f; // of those: resting shells
+	t["phobj_update_ms"] = ums / f; // time in the ones that ran (ms per frame)
+	t["phobj_render_main"] = rm / f; // renderable_Render calls per frame, main / light passes
+	t["phobj_render_shadow"] = rs / f; // ... shadow-map passes
+	CStats* S = Device.Statistic;
+	t["uclients_ms"] = S->UpdateClient.result;
+	t["crows"] = int(S->UpdateClient_crows);
+	t["objects_active"] = int(S->UpdateClient_active);
+	t["objects_total"] = int(S->UpdateClient_total);
+	t["physics_ms"] = S->Physics.result;
+	t["engine_ms"] = S->EngineTOTAL.result;
+	t["render_ms"] = S->RenderTOTAL.result;
+	t["r_calc_ms"] = S->RenderCALC.result;
+	t["skeletons_ms"] = S->Animation.result;
+	t["skeletons_n"] = int(S->Animation.count);
+	t["r_dump_ms"] = S->RenderDUMP.result;
+	t["s_calc_ms"] = S->RenderDUMP_Scalc.result;
+	t["s_render_ms"] = S->RenderDUMP_Srender.result;
+	t["frame_ms"] = Device.fTimeDelta * 1000.f;
+	return t;
+}
 static u32 lewd_set_hull_pass_materials_lua(LPCSTR list) { return lewd_hull_pass_set(list); }
 static u32 lewd_hull_pass_skips_lua() { return lewd_hull_pass_skips(); }
 
@@ -265,6 +300,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 		// LEWD oneway_contacts: global counters since the last reset
 		def("lewd_oneway_stats", &lewd_oneway_stats_lua, raw<1>()),
 		def("lewd_oneway_stats_reset", &lewd_oneway_stats_reset_lua),
+		def("lewd_rubble_diag", &lewd_rubble_diag_lua, raw<1>()),
 		// LEWD t72: oneway pusher hulls drive through these static materials (bushes)
 		def("lewd_set_hull_pass_materials", &lewd_set_hull_pass_materials_lua),
 		def("lewd_hull_pass_skips", &lewd_hull_pass_skips_lua)
