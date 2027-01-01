@@ -3483,6 +3483,7 @@ void CLevel::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("camera_occlusion_fade"); // LEWD B12
 	lewd_engine_feature_add("debris_burst"); // LEWD debris burst
+	lewd_engine_feature_add("shadow_mode"); // LEWD obj:lewd_set_shadow_mode(0/1/2), console lewd_shadow_near_dist
 	module(L, "lewd_debris")
 		[
 			def("burst", &lewd_debris_burst),

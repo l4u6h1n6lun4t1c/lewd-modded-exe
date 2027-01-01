@@ -907,8 +907,18 @@ void			CGameObject::dbg_DrawSkeleton	()
 }
 #endif
 
+float g_lewd_shadow_near_dist = 30.f; // LEWD shadow mode 2 (console lewd_shadow_near_dist)
+
 void CGameObject::renderable_Render(IDSGraphManager* DM)
 {
+	if (m_lewd_shadow_mode && DM->i_mask[IDSGraphManager::fl_shmap])
+	{
+		if (m_lewd_shadow_mode == 1)
+			return;
+		const float d = g_lewd_shadow_near_dist + Radius();
+		if (Device.vCameraPosition.distance_to_sqr(Position()) > d * d)
+			return;
+	}
 	inherited::renderable_Render(DM);
 	if (m_instance_holder && !m_instance_holder->ModelInstanceMultirender()) return;
 	// an object drawn by its parent adds its own mask bits to the parent's
