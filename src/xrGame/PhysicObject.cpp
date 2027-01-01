@@ -16,6 +16,9 @@
 #ifdef	DEBUG
 #include "phdebug.h"
 #include "../xrengine/objectdump.h"
+
+#endif
+
 #include <atomic>
 
 // LEWD rubble cost diagnostic (2027-01-01): where do ~2000 resting physic objects cost their frame time?
@@ -65,7 +68,6 @@ void CPhysicObject::renderable_Render(IDSGraphManager* DM)
 		return;
 	inherited::renderable_Render(DM);
 }
-#endif
 BOOL dbg_draw_doors = false;
 
 CPhysicObject::CPhysicObject(void):
