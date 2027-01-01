@@ -16,6 +16,55 @@
 #ifdef	DEBUG
 #include "phdebug.h"
 #include "../xrengine/objectdump.h"
+#include <atomic>
+
+// LEWD rubble cost diagnostic (2027-01-01): where do ~2000 resting physic objects cost their frame time?
+// Counters since the last lewd_rubble_diag(true) and three A/B switches (console, 0 = normal):
+//  lewd_diag_rest_skip      CPhysicObject::UpdateCL returns at once for a resting shell (active, asleep, no animator)
+//  lewd_diag_phobj_noshadow physic objects are left out of shadow-map passes
+//  lewd_diag_phobj_norender physic objects are not drawn at all
+// Test only: the switches change the look / behaviour and are not meant for play.
+int g_lewd_diag_rest_skip = 0;
+int g_lewd_diag_phobj_noshadow = 0;
+int g_lewd_diag_phobj_norender = 0;
+static std::atomic<u32> s_ld_upd_calls{0}, s_ld_upd_rest{0}, s_ld_rnd_main{0}, s_ld_rnd_shadow{0};
+static std::atomic<u64> s_ld_upd_ticks{0};
+static u32 s_ld_frame0 = 0;
+void lewd_rubble_diag_get(u32& frames, u32& upd_calls, u32& upd_rest, float& upd_ms, u32& rnd_main, u32& rnd_shadow, bool reset)
+{
+	frames = Device.dwFrame - s_ld_frame0;
+	upd_calls = s_ld_upd_calls.load();
+	upd_rest = s_ld_upd_rest.load();
+	upd_ms = float(double(s_ld_upd_ticks.load()) * 1000.0 / double(CPU::qpc_freq));
+	rnd_main = s_ld_rnd_main.load();
+	rnd_shadow = s_ld_rnd_shadow.load();
+	if (reset)
+	{
+		s_ld_frame0 = Device.dwFrame;
+		s_ld_upd_calls = 0;
+		s_ld_upd_rest = 0;
+		s_ld_upd_ticks = 0;
+		s_ld_rnd_main = 0;
+		s_ld_rnd_shadow = 0;
+	}
+}
+struct SLewdDiagTime
+{
+	u64 t0 = CPU::QPC();
+	~SLewdDiagTime() { s_ld_upd_ticks += CPU::QPC() - t0; }
+};
+
+void CPhysicObject::renderable_Render(IDSGraphManager* DM)
+{
+	const bool shadow = DM->i_mask[IDSGraphManager::fl_shmap];
+	if (shadow)
+		++s_ld_rnd_shadow;
+	else
+		++s_ld_rnd_main;
+	if (g_lewd_diag_phobj_norender || (shadow && g_lewd_diag_phobj_noshadow))
+		return;
+	inherited::renderable_Render(DM);
+}
 #endif
 BOOL dbg_draw_doors = false;
 
@@ -386,6 +435,16 @@ if(dbg_draw_doors)
 
 void CPhysicObject::UpdateCL()
 {
+	++s_ld_upd_calls;
+	const bool lewd_rest = m_pPhysicsShell && m_pPhysicsShell->isActive() && !m_pPhysicsShell->isEnabled() &&
+		!m_pPhysicsShell->PPhysicsShellAnimator();
+	if (lewd_rest)
+	{
+		++s_ld_upd_rest;
+		if (g_lewd_diag_rest_skip)
+			return;
+	}
+	SLewdDiagTime lewd_diag_time;
 	inherited::UpdateCL();
 
 	//Если наш физический объект анимированный, то 

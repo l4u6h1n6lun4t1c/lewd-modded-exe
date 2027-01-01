@@ -79,6 +79,7 @@ extern void release_smart_cast_stats();
 
 extern u64 g_qwStartGameTime;
 extern float g_lewd_shadow_near_dist; // LEWD shadow mode (GameObject.cpp)
+extern int g_lewd_diag_rest_skip, g_lewd_diag_phobj_noshadow, g_lewd_diag_phobj_norender; // LEWD rubble diag (PhysicObject.cpp)
 extern u64 g_qwEStartGameTime;
 
 ENGINE_API
@@ -3390,6 +3391,9 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "lewd_hull_ignore_mtl", &g_lewd_hull_pass_mtl, 0, 1);
 	CMD4(CCC_Integer, "lewd_hull_pass_steep_grass", &g_lewd_hull_pass_steep_grass, 0, 1);
 	CMD4(CCC_Float, "lewd_shadow_near_dist", &g_lewd_shadow_near_dist, 0.f, 1000.f); // LEWD shadow mode 2
+	CMD4(CCC_Integer, "lewd_diag_rest_skip", &g_lewd_diag_rest_skip, 0, 1); // LEWD rubble cost diagnostic (test only)
+	CMD4(CCC_Integer, "lewd_diag_phobj_noshadow", &g_lewd_diag_phobj_noshadow, 0, 1);
+	CMD4(CCC_Integer, "lewd_diag_phobj_norender", &g_lewd_diag_phobj_norender, 0, 1);
 	CMD4(CCC_Float, "lewd_hull_release_min_mass", &g_lewd_hull_release_min_mass, 0.f, 1000000.f);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_camera_cull", &g_lewd_camera_cull, 0, 1);

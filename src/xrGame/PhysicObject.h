@@ -112,6 +112,7 @@ public:
 	virtual void Load(LPCSTR section);
 	virtual void shedule_Update(u32 dt); //
 	virtual void UpdateCL();
+	virtual void renderable_Render(IDSGraphManager* DM); // LEWD rubble cost diagnostic
 	virtual void net_Save(NET_Packet& P);
 	virtual BOOL net_SaveRelevant();
 	virtual BOOL UsedAI_Locations();
