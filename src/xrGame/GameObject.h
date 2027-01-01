@@ -272,6 +272,9 @@ public:
 	// LEWD shadow mode (script): 0 = normal, 1 = casts no shadow, 2 = casts shadow only within lewd_shadow_near_dist
 	// of the camera. Lying rubble: its shadow-map draws were ~6 of 11 ms with two collapsed houses (2027-01-01 diag).
 	u8 m_lewd_shadow_mode = 0;
+	// LEWD rubble bake (lewd_rubble_bake.cpp): 0 drawn normally, 1 waiting to be merged, 2 drawn by a merged batch
+	// (the object itself draws only its wallmarks; physics, collision and hits are untouched)
+	u8 m_lewd_bake_state = 0;
 
 private:
 	bool m_bCrPr_Activated;

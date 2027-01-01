@@ -3479,11 +3479,78 @@ static u32 lewd_debris_count() { return g_lewd_debris.Count(); }
 static void lewd_debris_clear() { g_lewd_debris.Clear(); }
 static bool lewd_debris_has_material(LPCSTR name) { return g_lewd_debris.material_id(name) >= 0; }
 
+// LEWD rubble bake (lewd_rubble_bake.cpp)
+#include "lewd_rubble_bake.h"
+
+// level.lewd_rubble_bake({id, id, ...}, cell_m) -> handle (0 = nothing taken); cell_m <= 0 = 8 m cells
+static u32 lewd_rubble_bake_l(::luabind::object t, float cell)
+{
+	xr_vector<u16> ids;
+	if (t.type() == LUA_TTABLE)
+	{
+		for (int i = 1;; ++i)
+		{
+			::luabind::object v = t[i];
+			if (v.type() != LUA_TNUMBER)
+				break;
+			const int id = ::luabind::object_cast<int>(v);
+			if (id >= 0 && id < 0xffff)
+				ids.push_back(u16(id));
+		}
+	}
+	return lewd_rubble_bake(ids, cell);
+}
+
+static u32 lewd_rubble_unbake_l(u32 group) { return lewd_rubble_unbake(group); }
+static u32 lewd_rubble_baked_l(u16 id) { return lewd_rubble_bake_state(id); }
+
+// level.lewd_rubble_bake_poll() -> { {group=, batch=, pieces=, reason=, reason_name=}, ... } since the last call
+static ::luabind::object lewd_rubble_bake_poll_l()
+{
+	lua_State* L = ai().script_engine().lua();
+	xr_vector<SLewdBakeEvent> ev;
+	lewd_rubble_bake_take_events(ev);
+	::luabind::object t = ::luabind::newtable(L);
+	int i = 1;
+	for (const SLewdBakeEvent& e : ev)
+	{
+		::luabind::object r = ::luabind::newtable(L);
+		r["group"] = e.group;
+		r["batch"] = e.batch;
+		r["pieces"] = e.pieces;
+		r["reason"] = e.reason;
+		r["reason_name"] = e.reason_name;
+		t[i++] = r;
+	}
+	return t;
+}
+
+// level.lewd_rubble_bake_stats(reset_max) -> table
+static ::luabind::object lewd_rubble_bake_stats_l(bool reset)
+{
+	SLewdBakeStats s;
+	lewd_rubble_bake_get_stats(s, reset);
+	::luabind::object t = ::luabind::newtable(ai().script_engine().lua());
+	t["batches"] = s.batches;
+	t["pieces"] = s.pieces;
+	t["meshes"] = s.meshes;
+	t["tris"] = s.tris;
+	t["pending_cells"] = s.pending_cells;
+	t["pending_pieces"] = s.pending_pieces;
+	t["baked_total"] = s.baked_total;
+	t["dissolved_total"] = s.dissolved_total;
+	t["failed_total"] = s.failed_total;
+	t["build_ms_max"] = s.build_ms_max;
+	t["frame_ms_max"] = s.frame_ms_max;
+	return t;
+}
+
 void CLevel::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("camera_occlusion_fade"); // LEWD B12
 	lewd_engine_feature_add("debris_burst"); // LEWD debris burst
 	lewd_engine_feature_add("shadow_mode"); // LEWD obj:lewd_set_shadow_mode(0/1/2), console lewd_shadow_near_dist
+	lewd_engine_feature_add("rubble_bake"); // LEWD level.lewd_rubble_bake / _unbake / _poll / _stats / _baked
 	module(L, "lewd_debris")
 		[
 			def("burst", &lewd_debris_burst),
@@ -3581,6 +3648,11 @@ void CLevel::script_register(lua_State* L)
 			def("lewd_static_hide_cform", &lewd_static_hide_cform),
 			def("lewd_static_unhide_cform", &lewd_static_unhide_cform),
 			def("lewd_static_groups", &lewd_static_groups),
+			def("lewd_rubble_bake", &lewd_rubble_bake_l),           // LEWD rubble bake
+			def("lewd_rubble_unbake", &lewd_rubble_unbake_l),
+			def("lewd_rubble_baked", &lewd_rubble_baked_l),
+			def("lewd_rubble_bake_poll", &lewd_rubble_bake_poll_l),
+			def("lewd_rubble_bake_stats", &lewd_rubble_bake_stats_l),
 			def("burn_area_add", &burn_area_add),            // LEWD B10
 			def("burn_area_clear", &burn_area_clear),
 			def("burn_area_count", &burn_area_count),

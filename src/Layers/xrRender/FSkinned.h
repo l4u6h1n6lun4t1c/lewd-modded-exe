@@ -71,6 +71,9 @@ public:
 	                      u16 bone_id);
 	virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                          u16 bone_id);
+#if defined(USE_DX10) || defined(USE_DX11)
+	virtual bool lewd_bake_range(u32& v_count, const u16*& idx, u32& i_count);
+#endif
 private:
 	CSkeletonX_ST(const CSkeletonX_ST& other);
 	void operator=(const CSkeletonX_ST& other);
@@ -100,6 +103,9 @@ public:
 	                      u16 bone_id);
 	virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                          u16 bone_id);
+#if defined(USE_DX10) || defined(USE_DX11)
+	virtual bool lewd_bake_range(u32& v_count, const u16*& idx, u32& i_count);
+#endif
 private:
 	CSkeletonX_PM(const CSkeletonX_PM& other);
 	void operator=(const CSkeletonX_PM& other);
