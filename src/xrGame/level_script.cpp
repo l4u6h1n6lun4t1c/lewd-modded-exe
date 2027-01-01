@@ -683,6 +683,191 @@ bool patrol_path_exists(LPCSTR patrol_path)
 	return (!!ai().patrol_paths().path(patrol_path, true));
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// LEWD destructible level geometry. A mod ships levels\<level>\level.lewd_hide next to the untouched level files:
+//   "LWHS" u32 version(1) u32 groups, per group: Fobb box (9f rotate, 3f translate, 3f halfsize),
+//   u32 runs, runs x {u32 alt, u32 ib, u32 first index, u32 triangles}, u32 cform tris, cform triangle ids,
+//   version 2 adds: u32 visuals, level visual indices (instances that share a mesh: trees, MU wrecks).
+// level.lewd_static_hide(group) hides that group's level triangles (render main + fast geometry, collision,
+// occluders) for the rest of the session; the script re-applies its list after a load. Returns triangles hidden
+// (render) or -1 when the level has no such file / the group is out of range / already hidden.
+struct lewd_hide_group
+{
+	Fobb box;
+	xr_vector<u32> runs;     // 4 u32 per run
+	xr_vector<u32> cform;
+	xr_vector<u32> vis;      // v2
+	bool done;
+	bool cdone;     // collision only hidden (lewd_static_hide_cform: tree trunk whose breakable proxy is online)
+};
+static shared_str lewd_hide_level;
+static xr_vector<lewd_hide_group> lewd_hide_groups;
+static bool lewd_hide_loaded = false;
+
+static void lewd_hide_load()
+{
+	// a new level object (level change OR a save loaded on the same level) has new collision / HOM models
+	static const void* lewd_hide_level_obj = 0;
+	if (lewd_hide_loaded && lewd_hide_level_obj == (const void*)Level().ObjectSpace.GetStaticTris()) return;
+	lewd_hide_level_obj = (const void*)Level().ObjectSpace.GetStaticTris();
+	CDB::lewd_hidden_reset();       // models of the previous level are gone
+	lewd_hide_loaded = true;
+	lewd_hide_level = Level().name();
+	lewd_hide_groups.clear();
+	string_path fn;
+	if (!FS.exist(fn, "$level$", "level.lewd_hide")) return;
+	IReader* F = FS.r_open(fn);
+	if (!F) return;
+	u32 magic = F->r_u32(), ver = F->r_u32(), n = F->r_u32();
+	if (magic != 0x5348574C /*LWHS*/ || ver < 1 || ver > 2)
+	{
+		Msg("! [LEWD] level.lewd_hide: bad header");
+		FS.r_close(F);
+		return;
+	}
+	lewd_hide_groups.resize(n);
+	for (u32 g = 0; g < n && !F->eof(); g++)
+	{
+		lewd_hide_group& G = lewd_hide_groups[g];
+		F->r(&G.box.m_rotate, sizeof(Fmatrix33));
+		F->r_fvector3(G.box.m_translate);
+		F->r_fvector3(G.box.m_halfsize);
+		u32 r = F->r_u32();
+		G.runs.resize(r * 4);
+		if (r) F->r(&G.runs[0], r * 16);
+		u32 c = F->r_u32();
+		G.cform.resize(c);
+		if (c) F->r(&G.cform[0], c * 4);
+		if (ver >= 2)
+		{
+			u32 v = F->r_u32();
+			G.vis.resize(v);
+			if (v) F->r(&G.vis[0], v * 4);
+		}
+		G.done = false;
+		G.cdone = false;
+	}
+	FS.r_close(F);
+	Msg("* [LEWD] level.lewd_hide: %u groups", n);
+}
+
+// LEWD B10: burnt circles (grass and tree leaves inside are not drawn), see IGame_Persistent.h
+void burn_area_add(Fvector pos, float radius)
+{
+	SBurnCircle c; c.x = pos.x; c.z = pos.z; c.r2 = radius * radius;
+	if (g_burn_circles.size() < 4096) g_burn_circles.push_back(c);
+}
+void burn_area_clear() { g_burn_circles.clear(); }
+int burn_area_count() { return (int)g_burn_circles.size(); }
+// LEWD B10b: this exe also chars tree trunks / branches inside burnt circles (FTreeVisual::Render); scripts check it
+bool burn_area_charred() { return true; }
+
+// LEWD regrow (owner 2026-11-27: trees grow back after N days / on level change): undo lewd_static_hide(group).
+// Returns render triangles restored, -1 when the group is not hidden / out of range.
+int lewd_static_unhide(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || !lewd_hide_groups[g].done) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.done = false;
+	u32 back = 0;
+	for (u32 i = 0; i < G.runs.size();)
+	{
+		u32 alt = G.runs[i], ib = G.runs[i + 1];
+		xr_vector<u32> offs, cnts;
+		while (i < G.runs.size() && G.runs[i] == alt && G.runs[i + 1] == ib)
+		{
+			offs.push_back(G.runs[i + 2]); cnts.push_back(G.runs[i + 3]);
+			i += 4;
+		}
+		u32 r = ::Render->lewd_unhide_static_tris(alt, ib, &offs[0], &cnts[0], (u32)offs.size());
+		if (!alt) back += r;
+	}
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_unhide_tri(tris, (u32)tcount, id);
+	if (!G.vis.empty())
+		back += ::Render->lewd_unhide_visuals(&G.vis[0], (u32)G.vis.size());
+	::Render->lewd_unhide_occluders(G.box);
+	// indoor sectors: only those of houses that still have hidden parts stay open
+	if (G.vis.empty() && ::Render->lewd_close_sectors())
+		for (const lewd_hide_group& H : lewd_hide_groups)
+			if (H.done && H.vis.empty()) ::Render->lewd_open_sectors(H.box);
+	return (int)back;
+}
+
+// LEWD 2026-12-02 (AW t71: hulls stopped by the level tree's trunk collision before they touch its breakable proxy):
+// hide / restore only the collision triangles of a group; the render geometry stays (the tree stays visible).
+int lewd_static_hide_cform(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done || lewd_hide_groups[g].cdone) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.cdone = true;
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_hide_tri(tris, (u32)tcount, id);
+	return (int)G.cform.size();
+}
+
+int lewd_static_unhide_cform(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done || !lewd_hide_groups[g].cdone) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.cdone = false;
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_unhide_tri(tris, (u32)tcount, id);
+	return (int)G.cform.size();
+}
+
+int lewd_static_groups()
+{
+	lewd_hide_load();
+	return (int)lewd_hide_groups.size();
+}
+
+int lewd_static_hide(int g)
+{
+	lewd_hide_load();
+	if (g < 0 || g >= (int)lewd_hide_groups.size() || lewd_hide_groups[g].done) return -1;
+	lewd_hide_group& G = lewd_hide_groups[g];
+	G.done = true;
+	G.cdone = false;
+	u32 hidden = 0;
+	// render: one call per (alt, ib) batch of runs
+	for (u32 i = 0; i < G.runs.size();)
+	{
+		u32 alt = G.runs[i], ib = G.runs[i + 1];
+		xr_vector<u32> offs, cnts;
+		while (i < G.runs.size() && G.runs[i] == alt && G.runs[i + 1] == ib)
+		{
+			offs.push_back(G.runs[i + 2]); cnts.push_back(G.runs[i + 3]);
+			i += 4;
+		}
+		u32 h = ::Render->lewd_hide_static_tris(alt, ib, &offs[0], &cnts[0], (u32)offs.size());
+		if (!alt) hidden += h;
+	}
+	// collision
+	CDB::TRI* tris = Level().ObjectSpace.GetStaticTris();
+	int tcount = Level().ObjectSpace.GetStaticModel()->get_tris_count();
+	for (u32 id : G.cform)
+		CDB::lewd_hide_tri(tris, (u32)tcount, id);
+	// instances (trees, MU wrecks)
+	if (!G.vis.empty())
+		hidden += ::Render->lewd_hide_visuals(&G.vis[0], (u32)G.vis.size());
+	// occluders
+	::Render->lewd_hide_occluders(G.box);
+	// indoor sector of a destroyed house (not for trees / wrecks)
+	if (G.vis.empty()) ::Render->lewd_open_sectors(G.box);
+	return (int)hidden;
+}
+// ---------------------------------------------------------------------------------------------------------------
+
 LPCSTR get_name()
 {
 	return (*Level().name());
@@ -3272,9 +3457,40 @@ bool get_arm_ik_enabled(u8 hand)
 
 void lewd_engine_feature_add(LPCSTR name); // script_ini_file_script.cpp
 
+// LEWD debris burst (xrEngine/LewdDebris.h): visual-only chunks, no physics objects, no net state.
+// lewd_debris.burst(pos, dir, speed, count, material, spread_deg, size_min, size_max) -> chunks queued
+// lewd_debris.burst(pos, dir, speed, count, material) -> spread 75 deg, sizes 0.03 .. 0.3 m
+// lewd_debris.count() / lewd_debris.clear() / lewd_debris.has_material(name)
+#include "../xrEngine/LewdDebris.h"
+
+static u32 lewd_debris_burst(const Fvector& pos, const Fvector& dir, float speed, int count, LPCSTR material,
+                             float spread_deg, float size_min, float size_max)
+{
+	if (count <= 0) return 0;
+	return g_lewd_debris.Burst(pos, dir, speed, (u32)count, material, spread_deg, size_min, size_max);
+}
+
+static u32 lewd_debris_burst5(const Fvector& pos, const Fvector& dir, float speed, int count, LPCSTR material)
+{
+	return lewd_debris_burst(pos, dir, speed, count, material, 75.f, 0.03f, 0.3f);
+}
+
+static u32 lewd_debris_count() { return g_lewd_debris.Count(); }
+static void lewd_debris_clear() { g_lewd_debris.Clear(); }
+static bool lewd_debris_has_material(LPCSTR name) { return g_lewd_debris.material_id(name) >= 0; }
+
 void CLevel::script_register(lua_State* L)
 {
 	lewd_engine_feature_add("camera_occlusion_fade"); // LEWD B12
+	lewd_engine_feature_add("debris_burst"); // LEWD debris burst
+	module(L, "lewd_debris")
+		[
+			def("burst", &lewd_debris_burst),
+			def("burst", &lewd_debris_burst5),
+			def("count", &lewd_debris_count),
+			def("clear", &lewd_debris_clear),
+			def("has_material", &lewd_debris_has_material)
+		];
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")
@@ -3359,6 +3575,15 @@ void CLevel::script_register(lua_State* L)
 
 	module(L, "level")
 		[
+			def("lewd_static_hide", &lewd_static_hide),      // LEWD destructible level geometry
+			def("lewd_static_unhide", &lewd_static_unhide),
+			def("lewd_static_hide_cform", &lewd_static_hide_cform),
+			def("lewd_static_unhide_cform", &lewd_static_unhide_cform),
+			def("lewd_static_groups", &lewd_static_groups),
+			def("burn_area_add", &burn_area_add),            // LEWD B10
+			def("burn_area_clear", &burn_area_clear),
+			def("burn_area_count", &burn_area_count),
+			def("burn_area_charred", &burn_area_charred),     // LEWD B10b
 			//Alundaio: Extend level namespace exports
 #ifdef NAMESPACE_LEVEL_EXPORTS
 			def("send", &g_send), //allow the ability to send netpacket to level

@@ -41,6 +41,7 @@ const PortalTraverseDebugStats& PortalTraverseDbg_Peek()
 void CDSGraphManager::traverse(CSector* start, CFrustum& F, Fvector& vBase, Fmatrix& mXFORM)
 {
 	if (!start) return;
+	start = g_lewd_open_sectors.redirect(start);     // LEWD: destroyed house = outdoor sector
 	PROF_EVENT("CDSGraphManager::traverse", PROF_CAT(Visibility))
 
 	if (i_options & VQ_FADE)
@@ -70,6 +71,23 @@ void CDSGraphManager::traverse(CSector* start, CFrustum& F, Fvector& vBase, Fmat
 	m_sector_frustums.clear();
 	m_static_seen.clear();
 	i_start->traverse(std::move(F),*this);
+
+	// LEWD: an open sector (destroyed house) is seen wherever the outdoor sector is seen
+	const SLewdOpenSectors& O = g_lewd_open_sectors;
+	if (O.outdoor && !O.open.empty())
+	{
+		auto node = m_sector_frustums.find(O.outdoor);
+		if (node && !node->val.first.empty())
+		{
+			const xr_vector<CFrustum> outdoor_frustums = node->val.first;     // copy: insert may reallocate
+			for (CSector* S : O.open)
+			{
+				auto N = m_sector_frustums.insert(S);
+				if (N->val.first.empty())
+					N->val.first = outdoor_frustums;
+			}
+		}
+	}
 }
 
 u32 CDSGraphManager::bus_live_bits = 0;

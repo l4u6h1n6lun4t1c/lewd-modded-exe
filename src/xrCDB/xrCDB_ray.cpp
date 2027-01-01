@@ -133,6 +133,7 @@ public:
 
 	void _prim(DWORD prim)
 	{
+		if (lewd_hidden(&tris[prim])) return;
 		float u, v, r;
 		if (!_tri(tris[prim].verts, u, v, r)) return;
 		if (r <= 0 || r > rRange) return;

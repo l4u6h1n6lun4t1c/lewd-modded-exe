@@ -601,9 +601,12 @@ void CRender::create()
 	Device.ModelDefferClear = xr_make_delegate(Models, &CModelPool::DeleteQueuedDeffer);
 }
 
+void lewd_debris_render_release(); // r4_lewd_debris.cpp
+
 void CRender::destroy()
 {
 	m_bMakeAsyncSS = false;
+	lewd_debris_render_release();
 	FluidManager.Destroy();
 	GMBase.destroy();
 

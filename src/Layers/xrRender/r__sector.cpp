@@ -50,8 +50,11 @@ void CPortal::Setup(Fvector* V, int vcnt, CSector* face, CSector* back)
 }
 
 //
+SLewdOpenSectors g_lewd_open_sectors;     // LEWD (r__sector.h)
+
 CSector::~CSector()
 {
+	g_lewd_open_sectors.forget(this);
 }
 
 //
@@ -209,7 +212,8 @@ void CSector::traverse(CFrustum &&F, CDSGraphManager& DM)
 					continue;
 				}
 
-				if (DM.i_options & CDSGraphManager::VQ_FADE)
+				// LEWD: no fade polygon in the door / window openings of a destroyed house (they would float in the air)
+				if ((DM.i_options & CDSGraphManager::VQ_FADE) && !g_lewd_open_sectors.inner_portal(PORTAL))
 				{
 					if (ssa < r_ssaLOD_A)
 						DM.fade_portal(PORTAL, ssa);

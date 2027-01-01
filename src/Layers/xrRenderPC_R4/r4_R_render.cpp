@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
+
+void lewd_debris_render(); // r4_lewd_debris.cpp
 #include "../../xrEngine/customhud.h"
 #include "../../xrEngine/xr_object.h"
 #include "../xrRender/SkeletonCustom.h"
@@ -243,6 +245,7 @@ void CRender::Render()
         GMBase.r_dsgraph_capture_hud();
         GMBase.r_dsgraph_render_hud();
         GMBase.r_dsgraph_render_lods(true, true);
+		lewd_debris_render(); // LEWD debris burst chunks (r4_lewd_debris.cpp): last G-buffer draw
 		Target->phase_scene_end();
 		if (GMBase.bus_mask_runs()) GMBase.r_dsgraph_render_bus_mask();
 	}

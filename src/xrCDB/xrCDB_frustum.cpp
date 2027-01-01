@@ -52,6 +52,7 @@ public:
 
 	void Prim(DWORD InPrim)
 	{
+		if (lewd_hidden(&tris[InPrim])) return;
 		if (bClass3)
 		{
 			Src.resize(3);

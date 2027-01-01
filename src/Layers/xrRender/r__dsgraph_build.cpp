@@ -746,6 +746,7 @@ void CDSGraphManager::add_Static(IRenderVisual* piVisual, CFrustum& frustum, u32
 	case MT_LOD:
 	{
 		FLOD* pV = (FLOD*)pVisual;
+		if (pV->lewd_gone) return;     // LEWD: every instance under this LOD was destroyed (lewd_hide_visuals)
 		float D;
 		float ssa = CalcSSA(D, pV->vis.sphere.P, pV) * pV->lod_factor;
 
@@ -861,6 +862,7 @@ void CDSGraphManager::add_Static_MultiFrustum(IRenderVisual* piVisual, const xr_
 	case MT_LOD:
 	{
 		FLOD* pV = (FLOD*)pVisual;
+		if (pV->lewd_gone) return;     // LEWD: every instance under this LOD was destroyed (lewd_hide_visuals)
 		float D;
 		float ssa = CalcSSA(D, pV->vis.sphere.P, pV) * pV->lod_factor;
 
@@ -914,6 +916,7 @@ void CDSGraphManager::add_leaf_Static(dxRender_Visual* pVisual)
 	case MT_LOD:
 	{
 		FLOD* pV = (FLOD*)pVisual;
+		if (pV->lewd_gone) return;     // LEWD: every instance under this LOD was destroyed (lewd_hide_visuals)
 		float D;
 		float ssa = CalcSSA(D, pV->vis.sphere.P, pV) * pV->lod_factor;
 

@@ -2,6 +2,8 @@
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
+#include "../xrRender/FTreeVisual.h"     // LEWD B10 level shader names
+#include "../xrRender/FLOD.h"            // LEWD lewd_hide_visuals
 #include "../../xrEngine/fmesh.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrEngine/x_ray.h"
@@ -38,12 +40,14 @@ void CRender::level_Load(IReader* fs)
 		R_ASSERT2(chunk, "Level doesn't builded correctly.");
 		u32 count = chunk->r_u32();
 		Shaders.resize(count);
+		g_lewd_level_shader_names.clear(); g_lewd_level_shader_names.resize(count);     // LEWD B10
 		for (u32 i = 0; i < count; i++) // skip first shader as "reserved" one
 		{
 			string512 n_sh, n_tlist;
 			LPCSTR n = LPCSTR(chunk->pointer());
 			chunk->skip_stringZ();
 			if (0 == n[0]) continue;
+			g_lewd_level_shader_names[i] = n;
 			xr_strcpy(n_sh, n);
 			LPSTR delim = strchr(n_sh, '/');
 			*delim = 0;
@@ -132,6 +136,7 @@ void CRender::level_Unload()
 	GMRainWet.clear();
 	for (sun::cascade& cascade : m_sun_cascades)
 		cascade.GMCascade.clear();
+	g_lewd_level_shader_names.clear(); g_lewd_level_shader_names.shrink_to_fit();   // LEWD B10: shared_str before exit
 
 	u32 I;
 
@@ -140,6 +145,12 @@ void CRender::level_Unload()
 
 	//*** Details
 	Details->Unload();
+
+	//*** LEWD debris burst shaders (r4_lewd_debris.cpp)
+	{
+		extern void lewd_debris_render_release();
+		lewd_debris_render_release();
+	}
 
 	//*** Sectors
 	// 1.
@@ -482,4 +493,182 @@ void CRender::Load3DFluid()
 
 		FS.r_close(F);
 	}
+}
+
+
+// LEWD destructible level geometry: static level triangles of a broken building part become degenerate (indices
+// 0,0,0 -> zero area, not rasterized) in the shared level index buffer. Index buffers are D3D11_USAGE_DEFAULT
+// (dx10BufferUtils::CreateBuffer), so UpdateSubresource can patch a byte range in place.
+u32 CRender::lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n)
+{
+	xr_vector<ID3DIndexBuffer*>& _IB = alt ? xIB : nIB;
+	if (ib >= _IB.size() || !_IB[ib] || !offsets || !counts) return 0;
+	// zero indices for the longest run (no static container: a static xr_vector freed at exit corrupted the heap)
+	u32 most = 0;
+	for (u32 i = 0; i < n; i++) most = _max(most, counts[i] * 3);
+	if (!most) return 0;
+	u16* zeros = xr_alloc<u16>(most);
+	ZeroMemory(zeros, most * sizeof(u16));
+	u32 hidden = 0;
+	for (u32 i = 0; i < n; i++)
+	{
+		u32 idx = counts[i] * 3;
+		if (!idx) continue;
+		D3D11_BOX b;
+		b.left = offsets[i] * 2; b.right = (offsets[i] + idx) * 2;
+		b.top = 0; b.bottom = 1; b.front = 0; b.back = 1;
+		HW.pContext->UpdateSubresource(_IB[ib], 0, &b, zeros, 0, 0);
+		hidden += counts[i];
+	}
+	xr_free(zeros);
+	return hidden;
+}
+
+u32 CRender::lewd_hide_occluders(const Fobb& box)
+{
+	return HOM.lewd_hide_box(box);
+}
+
+// LEWD: without its roof a house with its own (indoor) sector made the engine put a camera above it into that sector:
+// the ray down finds the floor, so only what is seen through the house's doors and windows was drawn (no trees, no ground).
+u32 CRender::lewd_open_sectors(const Fobb& box)
+{
+	CSector* outdoor = 0;
+	float best = 0;
+	for (u32 s = 0; s < Sectors.size(); s++)
+	{
+		CSector* S = (CSector*)Sectors[s];
+		if (!S->root()) continue;
+		float vol = S->root()->vis.box.getvolume();
+		if (vol > best) { best = vol; outdoor = S; }
+	}
+	if (!outdoor) return 0;
+	g_lewd_open_sectors.outdoor = outdoor; // also without an indoor sector: for objects that have no sector
+	// world AABB of the OBB (rotate.i/j/k = box axes)
+	const Fmatrix33& R = box.m_rotate;
+	const Fvector& h = box.m_halfsize;
+	Fvector e;
+	e.set(_abs(R.i.x) * h.x + _abs(R.j.x) * h.y + _abs(R.k.x) * h.z,
+	      _abs(R.i.y) * h.x + _abs(R.j.y) * h.y + _abs(R.k.y) * h.z,
+	      _abs(R.i.z) * h.x + _abs(R.j.z) * h.y + _abs(R.k.z) * h.z);
+	Fbox B;
+	B.min.sub(box.m_translate, e);
+	B.max.add(box.m_translate, e);
+	for (u32 s = 0; s < Sectors.size(); s++)
+	{
+		CSector* S = (CSector*)Sectors[s];
+		if (S == outdoor || !S->root()) continue;
+		if (S->root()->vis.box.intersect(B)) g_lewd_open_sectors.open_sector(S, outdoor);
+	}
+	return (u32)g_lewd_open_sectors.open.size();
+}
+
+u32 CRender::lewd_close_sectors()
+{
+	u32 n = g_lewd_open_sectors.close_all();
+	if (n) vLastCameraPos.set(flt_max, flt_max, flt_max);    // a still camera must find its sector again
+	return n;
+}
+
+// LEWD: trees and MU objects (wrecks) are instances that share one mesh range in level.geom, so hiding their index
+// range would hide every copy. Instead the instance visual gets a flag its Render() checks. A LOD visual whose
+// children are all gone stops drawing its far billboard too.
+u32 CRender::lewd_hide_visuals(const u32* ids, u32 n)
+{
+	u32 hidden = 0;
+	for (u32 i = 0; i < n; i++)
+	{
+		if (ids[i] >= Visuals.size() || !Visuals[ids[i]]) continue;
+		dxRender_Visual* V = Visuals[ids[i]];
+		if (V->Type != MT_TREE_ST && V->Type != MT_TREE_PM) continue;
+		FTreeVisual* T = (FTreeVisual*)V;
+		if (!T->lewd_gone) { T->lewd_gone = true; hidden++; }
+	}
+	if (!hidden) return 0;
+	for (dxRender_Visual* V : Visuals)
+	{
+		if (!V || V->Type != MT_LOD) continue;
+		FLOD* L = (FLOD*)V;
+		if (L->lewd_gone || L->children.empty()) continue;
+		bool all = true;
+		for (auto C0 : L->children)
+		{
+			dxRender_Visual* C = (dxRender_Visual*)C0;
+			if (!C || (C->Type != MT_TREE_ST && C->Type != MT_TREE_PM) || !((FTreeVisual*)C)->lewd_gone) { all = false; break; }
+		}
+		if (all) L->lewd_gone = true;
+	}
+	return hidden;
+}
+
+// LEWD regrow: the original indices of the runs come back from the level file (no CPU copy is kept after load)
+u32 CRender::lewd_unhide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n)
+{
+	xr_vector<ID3DIndexBuffer*>& _IB = alt ? xIB : nIB;
+	if (ib >= _IB.size() || !_IB[ib] || !offsets || !counts || !n) return 0;
+	CStreamReader* geom = FS.rs_open("$level$", alt ? "level.geomx" : "level.geom");
+	if (!geom) return 0;
+	u32 restored = 0;
+	CStreamReader* fs = geom->open_chunk(fsL_IB);
+	if (fs)
+	{
+		u32 count = fs->r_u32();
+		for (u32 i = 0; i < count && i < ib; i++)
+		{
+			u32 c = fs->r_u32();
+			fs->advance((int)(c * 2));
+		}
+		u32 icount = fs->r_u32();
+		u32 base = fs->tell();
+		u32 most = 0;
+		for (u32 i = 0; i < n; i++) most = _max(most, counts[i] * 3);
+		u16* buf = most ? xr_alloc<u16>(most) : 0;
+		for (u32 i = 0; buf && i < n; i++)
+		{
+			u32 idx = counts[i] * 3;
+			if (!idx || offsets[i] + idx > icount) continue;
+			fs->seek((int)(base + offsets[i] * 2));
+			fs->r(buf, idx * 2);
+			D3D11_BOX b;
+			b.left = offsets[i] * 2; b.right = (offsets[i] + idx) * 2;
+			b.top = 0; b.bottom = 1; b.front = 0; b.back = 1;
+			HW.pContext->UpdateSubresource(_IB[ib], 0, &b, buf, 0, 0);
+			restored += counts[i];
+		}
+		if (buf) xr_free(buf);
+		fs->close();
+	}
+	FS.r_close(geom);
+	return restored;
+}
+
+u32 CRender::lewd_unhide_occluders(const Fobb& box)
+{
+	return HOM.lewd_unhide_box(box);
+}
+
+u32 CRender::lewd_unhide_visuals(const u32* ids, u32 n)
+{
+	u32 back = 0;
+	for (u32 i = 0; i < n; i++)
+	{
+		if (ids[i] >= Visuals.size() || !Visuals[ids[i]]) continue;
+		dxRender_Visual* V = Visuals[ids[i]];
+		if (V->Type != MT_TREE_ST && V->Type != MT_TREE_PM) continue;
+		FTreeVisual* T = (FTreeVisual*)V;
+		if (T->lewd_gone) { T->lewd_gone = false; back++; }
+	}
+	if (!back) return 0;
+	for (dxRender_Visual* V : Visuals)          // a LOD with a child back draws again
+	{
+		if (!V || V->Type != MT_LOD) continue;
+		FLOD* L = (FLOD*)V;
+		if (!L->lewd_gone) continue;
+		for (auto C0 : L->children)
+		{
+			dxRender_Visual* C = (dxRender_Visual*)C0;
+			if (C && (C->Type == MT_TREE_ST || C->Type == MT_TREE_PM) && !((FTreeVisual*)C)->lewd_gone) { L->lewd_gone = false; break; }
+		}
+	}
+	return back;
 }

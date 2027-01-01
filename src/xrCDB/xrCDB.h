@@ -56,6 +56,26 @@ namespace CDB
 		IC u32 IDvert(u32 ID) { return verts[ID]; }
 	};
 
+	// LEWD (destructible level geometry): hidden triangles of up to two models (level cform, HOM) - every collider
+	// query (ray / box / obb / frustum) skips them. A side bitset keyed by the model's triangle array, NOT a material
+	// id (v1 used material 0x3FFF: physics read it for material pairs -> GetMaterialPair assert).
+	XRCDB_API extern const TRI* lewd_hidden_base[2];
+	XRCDB_API extern u32 lewd_hidden_count[2];
+	XRCDB_API extern u8* lewd_hidden_bits[2];
+	IC bool lewd_hidden(const TRI* t)
+	{
+		for (int s = 0; s < 2; s++)
+		{
+			const TRI* b = lewd_hidden_base[s];
+			if (b && t >= b && t < b + lewd_hidden_count[s])
+				return lewd_hidden_bits[s][t - b] != 0;
+		}
+		return false;
+	}
+	XRCDB_API bool lewd_hide_tri(const TRI* base, u32 count, u32 id);  // false: no free slot / out of range
+	XRCDB_API void lewd_hidden_reset();                                 // level change: forget everything
+	XRCDB_API bool lewd_unhide_tri(const TRI* base, u32 count, u32 id); // LEWD regrow: the triangle collides again
+
 	// Build callback
 	typedef void __stdcall build_callback(Fvector* V, int Vcnt, TRI* T, int Tcnt, void* params);
 

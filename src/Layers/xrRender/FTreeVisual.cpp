@@ -20,14 +20,18 @@ shared_str c_c_scale;
 shared_str c_c_sun;
 
 shared_str c_prev_wave;
+shared_str c_lewd_tree_char; // LEWD B10d: x = char strength 0..1, y = char top height (m above the tree origin)
 shared_str c_prev_wind;
 
 shared_str c_c_PrevBendersPos;
 shared_str c_c_BendersPos;
 shared_str c_c_BendersSetup;
 
+xr_vector<shared_str> g_lewd_level_shader_names;     // LEWD B10
+
 FTreeVisual::FTreeVisual(void)
 {
+	lewd_leaf = false;
 }
 
 FTreeVisual::~FTreeVisual(void)
@@ -42,6 +46,18 @@ void FTreeVisual::Release()
 void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 {
 	dxRender_Visual::Load(N, data, dwFlags);
+	{	// LEWD B10: leaves = a leaf shader (flora\leaf_wave and kin) or a leaf / bush texture. Level tree visuals
+		// carry only a shader id (OGF header) -> name from the level's shader list
+		LPCSTR sh = *dbg_shader_def ? *dbg_shader_def : "";
+		LPCSTR tx = *dbg_texture_def ? *dbg_texture_def : "";
+		ogf_header hdr;
+		if (data->r_chunk_safe(OGF_HEADER, &hdr, sizeof(hdr)) && hdr.shader_id < g_lewd_level_shader_names.size()
+			&& *g_lewd_level_shader_names[hdr.shader_id])
+			sh = tx = *g_lewd_level_shader_names[hdr.shader_id];     // "shader/texture list" covers both tests
+		lewd_leaf = strstr(sh, "leaf") || strstr(tx, "leaf") || strstr(tx, "list") || strstr(tx, "kust");
+		static int lewd_logged = 0;      // first tree materials of a level -> the game log (leaf detection check)
+		if (lewd_logged < 40) { lewd_logged++; Msg("* [LEWD B10] tree visual shader '%s' texture '%s' leaf %d", sh, tx, lewd_leaf ? 1 : 0); }
+	}
 
 	D3DVERTEXELEMENT9* vFormat = NULL;
 
@@ -100,6 +116,7 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	c_c_sun = "c_sun";
 
 	c_prev_wave = "prev_wave";
+	c_lewd_tree_char = "lewd_tree_char";
 	c_prev_wind = "prev_wind";
 
 	c_c_PrevBendersPos = "benders_prevpos";
@@ -163,6 +180,19 @@ void FTreeVisual::Render(float LOD)
 	RCache.tree.set_m_xform_v(xform_v); // matrix
 #endif
 	float s = ps_r__Tree_SBC;
+	// LEWD B10b: CHARRED trunk - the bark / branch parts of a tree standing in a burnt circle are drawn dark (its leaves
+	// are skipped by lewd_burnt()); scale + bias of rgb, hemi and sun x lewd_char_k (LEWD flamethrowers 2026-12-05)
+	const bool lewd_char = !lewd_leaf && !g_burn_circles.empty() && burn_circles_hit(xform.c.x, xform.c.z);
+	// B10d (green #2, 2026-12-05): the whole-instance x0.22 had no height falloff. Per-instance now only a mild soot dim
+	// (x0.6, no edge possible); the real char is a HEIGHT ramp in the tree shaders: full at the base, none at a per-tree
+	// jittered 1.5-2.5 m (lewd_tree_char.y), fed to any tree vs that declares "uniform float4 lewd_tree_char;"
+	// (shaders without it simply ignore the constant)
+	s *= lewd_char ? 0.6f : 1.f;
+	{
+		const u32 hsh = u32(_abs(xform.c.x) * 73.f) * 2654435761u ^ u32(_abs(xform.c.z) * 37.f) * 40503u;
+		const float top = 1.5f + float(hsh % 1000u) / 1000.f;
+		RCache.set_c(c_lewd_tree_char, lewd_char ? 0.85f : 0.f, top, 0.f, 0.f);
+	}
 	RCache.tree.set_m_xform(xform); // matrix
 	RCache.tree.set_consts(tvs.scale, tvs.scale, 0, 0); // consts/scale
 	RCache.tree.set_wave(tvs.wave); // wave
@@ -250,6 +280,7 @@ void FTreeVisual::Copy(dxRender_Visual* pSrc)
 	dxRender_Visual::Copy(pSrc);
 
 	FTreeVisual* pFrom = fast_dynamic_cast<FTreeVisual*>(pSrc);
+	lewd_leaf = pFrom->lewd_leaf;
 
 	PCOPY(rm_geom);
 
@@ -294,6 +325,7 @@ void FTreeVisual_ST::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_ST::Render(float LOD)
 {
+	if (lewd_burnt()) return;      // LEWD B10 (the draw call is here, not in FTreeVisual::Render)
 	inherited::Render(LOD);
 	RCache.set_Geometry(rm_geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
@@ -335,6 +367,7 @@ void FTreeVisual_PM::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_PM::Render(float LOD)
 {
+	if (lewd_burnt()) return;      // LEWD B10
 	inherited::Render(LOD);
 	int lod_id = last_lod;
 	if (LOD >= 0.f)

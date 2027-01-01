@@ -180,6 +180,17 @@ inline void CROS_impl::accum_hemi(float* hemi_cube, Fvector3& dir, float scale)
 }
 
 //////////////////////////////////////////////////////////////////////////
+// LEWD: breakable house pieces (section lewd_light_static) and everything spawned from them: the chunks the engine
+// spawns when a piece breaks (CPHDestroyable, generic section physic_destroyable_object) carry only their visual,
+// dynamics\lewd_mh\... (AW t63: the house went black 0.2 s after contact = the chunks)
+static bool lewd_light_static_obj(CObject* o)
+{
+	if (!o) return false;
+	if (pSettings->line_exist(o->cNameSect(), "lewd_light_static")) return true;
+	LPCSTR v = *o->cNameVisual();
+	return v && (strstr(v, "lewd_mh\\") || strstr(v, "lewd_lb\\"));
+}
+
 void CROS_impl::update(IRenderable* O)
 {
 	// clip & verify
@@ -281,10 +292,12 @@ void CROS_impl::update(IRenderable* O)
 
 
 	//clamp(hemi_value, 0.0f, 1.0f); //Possibly can change hemi value
-	if (bFirstTime)
+	if (bFirstTime || lewd_snap)
 	{
 		hemi_smooth = hemi_value;
 		CopyMemory(hemi_cube_smooth, hemi_cube, NUM_FACES*sizeof(float));
+		if (lewd_snap) sun_smooth = sun_value;
+		lewd_snap = false;
 	}
 
 	update_smooth();
@@ -313,6 +326,19 @@ void CROS_impl::smart_update(IRenderable* O)
 	VERIFY(smart_cast<CROS_impl*> (O->renderable_ROS()));
 	vis_data& vis = O->renderable.visual->getVisData();
 	O->renderable.xform.transform_tiny(position, vis.sphere.P);
+
+	// LEWD: a teleport (staged house pieces lifted from under the level, force_set_position) traces anew and takes the
+	// new light at once instead of fading in from the dark staging place
+	bool lewd_jump = lewd_prev_ok && !lewd_prev_pos.similar(position, 3.f);   // one frame: a teleport, not a fast vehicle
+	lewd_prev_pos = position; lewd_prev_ok = true;
+	if (result_count && lewd_jump)
+	{
+		sky_rays_uptodate = 0;
+		result_count = 0;
+		result_sun = 0;
+		lewd_snap = true;
+		ticks_to_update = 0;
+	}
 
 	if (ticks_to_update <= 0)
 	{
@@ -363,6 +389,9 @@ void CROS_impl::update_smooth(IRenderable* O)
 
 	float l_f = Device.fTimeDelta * ps_r2_lt_smooth;
 	clamp(l_f, 0.f, 1.f);
+	// LEWD: open-sky objects have constant light - no fade-in from the constructor's sun 0.2 / hemi 0.5 (a fresh
+	// piece or chunk rendered ~1-3 s darker than the intact house it replaced, AW t64)
+	if (lewd_sun_static == 1) l_f = 1.f;
 	float l_i = 1.f - l_f;
 	hemi_smooth = hemi_value * l_f + hemi_smooth * l_i;
 	sun_smooth = sun_value * l_f + sun_smooth * l_i;
@@ -386,10 +415,15 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 			result_sun += ::Random.randI(lt_hemisamples / 4, lt_hemisamples / 2);
 			Fvector direction;
 			direction.set(sun->direction).invert().normalize();
-			sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f, collide::rqtBoth, &cache_sun,
-			                                                _object))
-				            ? 1.f
-				            : 0.f;
+			// LEWD: breakable house pieces share one origin inside their house, so the sun ray of every piece hit its
+			// sibling pieces and the whole house went dark after the swap (AW t60). Such objects (section
+			// lewd_light_static = 1) test the sun against the level only, like the intact house before them.
+			if (lewd_sun_static < 0)
+				lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
+			// AW t61/t62: still black after the swap on their runs -> no ray at all for these objects: open sky
+			// t80: lewd_static_sun (console, 0..1, default 1) scales the open-sky sun of these objects
+			sun_value = lewd_sun_static == 1 ? ps_lewd_static_sun : (!(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f,
+			                                                collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f);
 		}
 	}
 }
@@ -403,6 +437,20 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 		sky_rays_uptodate += ps_r2_dhemi_count;
 		sky_rays_uptodate = _min(sky_rays_uptodate, lt_hemisamples);
 #endif	//	RENDER!=R_R1
+
+		// LEWD (AW t81k7b: walls 15-25 % darker at the swap, back after ~6 frames): hemi_cube below is a plain sum over
+		// the samples taken so far, 5 per frame, 26 in all = a fade-in of 6 frames. Open-sky objects trace nothing
+		// (every sample is "true"), so they take all samples in their first update.
+		if (lewd_sun_static < 0)
+			lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
+		if (lewd_sun_static == 1 && result_count < lt_hemisamples)
+		{
+			for (int i = 0; i < lt_hemisamples; i++) result[i] = true;
+			result_count = lt_hemisamples;
+#if RENDER!=R_R1
+			sky_rays_uptodate = lt_hemisamples;
+#endif
+		}
 
 		for (u32 it = 0; it < (u32)ps_r2_dhemi_count; it++)
 		{
@@ -423,8 +471,12 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 			Fvector direction;
 			direction.set(hdir[sample][0], hdir[sample][1], hdir[sample][2]).normalize();
 			//.			result[sample]	=	!g_pGameLevel->ObjectSpace.RayTest(position,direction,50.f,collide::rqtBoth,&cache[sample],_object);
-			result[sample] = !g_pGameLevel->ObjectSpace.RayTest(position, direction, 50.f, collide::rqtStatic,
-			                                                    &cache[sample], _object);
+			// LEWD: breakable pieces (lewd_light_static) light as under an open sky, like the intact house before them;
+			// their sample point sits inside the house, where any trace says "dark" (AW t61/t62)
+			if (lewd_sun_static < 0)
+				lewd_sun_static = lewd_light_static_obj(_object) ? 1 : 0;
+			result[sample] = lewd_sun_static == 1 ? true : !g_pGameLevel->ObjectSpace.RayTest(position, direction, 50.f,
+			                                                    collide::rqtStatic, &cache[sample], _object);
 			//	Msg				("%d:-- %s",sample,result[sample]?"true":"false");
 		}
 	}
@@ -434,13 +486,15 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 	int _pass = 0;
 	for (int it = 0; it < result_count; it++) if (result[it]) _pass ++;
 	hemi_value = float(_pass) / float(result_count ? result_count : 1);
-	hemi_value *= ps_r2_dhemi_sky_scale;
+	// LEWD t80: lewd_static_hemi (console, 0..1, default 1) scales the open-sky hemi of lewd_light_static objects
+	const float lewd_hemi_k = lewd_sun_static == 1 ? ps_lewd_static_hemi : 1.f;
+	hemi_value *= ps_r2_dhemi_sky_scale * lewd_hemi_k;
 
 	for (int it = 0; it < result_count; it++)
 	{
 		if (result[it])
 		{
-			accum_hemi(hemi_cube, Fvector3().set(hdir[it][0], hdir[it][1], hdir[it][2]), ps_r2_dhemi_sky_scale);
+			accum_hemi(hemi_cube, Fvector3().set(hdir[it][0], hdir[it][1], hdir[it][2]), ps_r2_dhemi_sky_scale * lewd_hemi_k);
 		}
 	}
 }

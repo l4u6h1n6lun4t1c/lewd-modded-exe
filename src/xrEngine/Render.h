@@ -489,6 +489,23 @@ public:
 	virtual void rmNormal() = 0;
 	virtual u32 memory_usage() { return 0; }
 	virtual u32 active_phase() = 0; //Swartz: actor shadow
+	// LEWD destructible level geometry: make static level triangles disappear at runtime. 'alt' = 0 main geometry
+	// (level.geom), 1 fast / shadow geometry (level.geomx); 'ib' = index buffer id; runs of 'counts[i]' triangles
+	// starting at absolute index 'offsets[i]' of that buffer are turned into degenerate triangles (indices 0,0,0).
+	// Returns the number of triangles hidden. Default: not supported by this renderer (0).
+	virtual u32 lewd_hide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n) { return 0; }
+	// LEWD: occluders (level.hom) whose centre lies inside the box stop occluding
+	virtual u32 lewd_hide_occluders(const Fobb& box) { return 0; }
+	// indoor sectors that reach into the box become a part of the outdoor sector; returns how many are open now
+	virtual u32 lewd_open_sectors(const Fobb& box) { return 0; }
+	// all of them are indoor again; returns how many were open (the caller reopens those of the groups still hidden)
+	virtual u32 lewd_close_sectors() { return 0; }
+	// LEWD: never draw these level visuals again (shared-mesh instances: trees, MU wrecks), by level visual index
+	virtual u32 lewd_hide_visuals(const u32* ids, u32 n) { return 0; }
+	// LEWD regrow: undo the three above (indices re-read from level.geom / level.geomx)
+	virtual u32 lewd_unhide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n) { return 0; }
+	virtual u32 lewd_unhide_occluders(const Fobb& box) { return 0; }
+	virtual u32 lewd_unhide_visuals(const u32* ids, u32 n) { return 0; }
 	virtual void RenderToTarget(RRT target) = 0;
 
 	// GPU timeline scope around a pass drawn from outside the renderer

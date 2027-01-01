@@ -206,6 +206,7 @@ public:
 	void _prim(DWORD prim)
 	{
 		TRI& T = tris[prim];
+		if (lewd_hidden(&T)) return;
 		Fvector& v0 = verts[T.verts[0]];
 		mLeafVerts[0].x = v0.x;
 		mLeafVerts[0].y = v0.y;
