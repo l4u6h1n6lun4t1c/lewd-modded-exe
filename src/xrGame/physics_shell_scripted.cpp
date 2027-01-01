@@ -149,6 +149,7 @@ static ::luabind::object lewd_oneway_stats_lua(lua_State* L)
 	t["fixed_releases"] = int(s.fixed_releases);
 	t["skipped_hull_reactions"] = int(s.skipped_hull_reactions);
 	t["fixed_skipped"] = int(s.fixed_skipped);
+	t["hull_release_blocked"] = int(lewd_hull_release_blocked()); // light hull x fixed piece: normal contacts
 	t["site_dynamic"] = int(s.site_dynamic); // per-path pusher/pushed pairs
 	t["site_raymotion"] = int(s.site_raymotion);
 	t["site_other"] = int(s.site_other);
@@ -169,6 +170,7 @@ void cphysics_shell_scripted::script_register(lua_State* L)
 	lewd_engine_feature_add("oneway_contacts"); // LEWD oneway hull contacts
 	lewd_engine_feature_add("oneway_fixed_release"); // v2: fixed pushed pieces released post-step + stats
 	lewd_engine_feature_add("oneway_chunks"); // v3: set_oneway_candidate alias, chunks inherit oneway_pushed
+	lewd_engine_feature_add("oneway_hull_release_mass"); // fixed pieces released only by hulls >= lewd_hull_release_min_mass (20 t)
 	lewd_engine_feature_add("sleep_factor"); // t72: shell:set_sleep_factor(k)
 	lewd_engine_feature_add("collide_snd_gate"); // t72: lewd_collide_snd_min_speed / _gap_ms
 	lewd_engine_feature_add("hull_pass_mtls"); // t72: lewd_set_hull_pass_materials(list), console lewd_hull_ignore_mtl
