@@ -269,6 +269,9 @@ public:
 	xr_map<shared_str, script_attachment*>* GetAttachments() { return &m_script_attachments; }
 
 	script_attachment* m_instance_holder;
+	// LEWD shadow mode (script): 0 = normal, 1 = casts no shadow, 2 = casts shadow only within lewd_shadow_near_dist
+	// of the camera. Lying rubble: its shadow-map draws were ~6 of 11 ms with two collapsed houses (2027-01-01 diag).
+	u8 m_lewd_shadow_mode = 0;
 
 private:
 	bool m_bCrPr_Activated;

@@ -2734,6 +2734,16 @@ static void lewd_spatial_follow(CObject& O)
 	O.MakeMeCrow();
 }
 
+void CScriptGameObject::LewdSetShadowMode(int mode)
+{
+	object().m_lewd_shadow_mode = u8(mode < 0 ? 0 : (mode > 2 ? 2 : mode));
+}
+
+int CScriptGameObject::LewdGetShadowMode()
+{
+	return object().m_lewd_shadow_mode;
+}
+
 LPCSTR CScriptGameObject::LewdDrawState()
 {
 	static string256 buf;

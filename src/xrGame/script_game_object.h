@@ -1263,6 +1263,8 @@ public:
 	void ResetBoneProtections(LPCSTR imm_sect, LPCSTR bone_sect);
 	//Anything with PPhysicShell (ie. car, actor, stalker, monster, heli)
 	LPCSTR LewdDrawState(); // LEWD debug: why is this object (not) drawn
+	void LewdSetShadowMode(int mode); // LEWD: 0 normal, 1 no shadow, 2 shadow only near the camera
+	int LewdGetShadowMode();
 	void ForceSetPosition(Fvector pos, bool enable = true);
 	void ForceSetRotation(Fvector rot, bool enable = true);
 	void ForceSetAngle(Fvector ang, bool bActivate);
