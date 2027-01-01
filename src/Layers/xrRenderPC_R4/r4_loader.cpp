@@ -672,3 +672,13 @@ u32 CRender::lewd_unhide_visuals(const u32* ids, u32 n)
 	}
 	return back;
 }
+
+// LEWD rubble bake: merged rigid meshes of resting pieces (xrRender/FSkinned.cpp)
+dxRender_Visual* lewd_bake_build(IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n, const Fvector& origin,
+                                 u32* info);
+
+IRenderVisual* CRender::lewd_bake_visuals(IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n,
+                                          const Fvector& origin, u32* info)
+{
+	return lewd_bake_build(visuals, xforms, n, origin, info);
+}

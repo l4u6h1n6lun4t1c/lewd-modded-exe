@@ -106,6 +106,8 @@ public:
 	virtual bool CopyBonesFrom(IKinematics* from) = 0;
 	// shows the object's wallmarks made on this model, hides the rest
 	virtual void TakeWallmarks(IKinematics* from, const Fmatrix* xf) = 0;
+	// LEWD rubble bake: hand this model's wallmarks to the frame as a main-pass draw would, without drawing it
+	virtual void LewdCalculateWallmarks() {}
 	virtual void Callback(UpdateCallback C, void* Param) = 0;
 
 	//	Callback: data manipulation

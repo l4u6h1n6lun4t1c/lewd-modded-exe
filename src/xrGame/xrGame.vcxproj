@@ -1504,6 +1504,7 @@
     <ClInclude Include="PHSkeleton.h" />
     <ClInclude Include="PHSoundPlayer.h" />
     <ClInclude Include="PhysicObject.h" />
+    <ClInclude Include="lewd_rubble_bake.h" />
     <ClInclude Include="PhysicsGamePars.h" />
     <ClInclude Include="PhysicsShellHolder.h" />
     <ClInclude Include="PhysicsSkeletonObject.h" />
@@ -3349,6 +3350,10 @@
     <ClCompile Include="PHSkeleton.cpp" />
     <ClCompile Include="PHSoundPlayer.cpp" />
     <ClCompile Include="PhysicObject.cpp">
+      <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
+    </ClCompile>
+    <ClCompile Include="lewd_rubble_bake.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
     </ClCompile>

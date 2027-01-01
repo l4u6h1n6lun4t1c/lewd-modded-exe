@@ -95,6 +95,7 @@ public:
 	};
 	virtual float get_luminocity_hemi() { return get_hemi(); }
 	virtual float* get_luminocity_hemi_cube() { return hemi_cube_smooth; }
+	virtual void lewd_copy_light(IRender_ObjectSpecific* from, const Fvector& at);
 
 	void add(light* L);
 	void update(IRenderable* O);

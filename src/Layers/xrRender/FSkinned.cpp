@@ -1580,3 +1580,329 @@ void CSkeletonX_ext::_EnumBoneVertices(SEnumVerticesCallback& C, Fvisual* V, u16
 	CHK_DX(V->p_rm_Indices->Unlock());
 #endif	//	USE_DX10
 }
+
+//////////////////////////////////////////////////////////////////////
+// LEWD rubble bake: resting skinned models merged into rigid meshes, one draw per material. The merged mesh uses the
+// same 36-byte vertex as every single-bone model (vertHW_1W / dwDecl_01W) with bone index 0 and the stock shader of
+// the pieces compiled for SKIN_0, so it writes the same G-buffer data and takes the same lights as the pieces did.
+//////////////////////////////////////////////////////////////////////
+#if defined(USE_DX10) || defined(USE_DX11)
+
+bool CSkeletonX_ST::lewd_bake_range(u32& v_count, const u16*& idx, u32& i_count)
+{
+	if (!*m_Indices)
+		return false;
+	v_count = vCount;
+	idx = *m_Indices;
+	i_count = dwPrimitives * 3;
+	return i_count <= m_Indices.size();
+}
+
+bool CSkeletonX_PM::lewd_bake_range(u32& v_count, const u16*& idx, u32& i_count)
+{
+	if (!*m_Indices || !nSWI.sw || !nSWI.count)
+		return false;
+	const FSlideWindow& SW = nSWI.sw[0]; // full detail
+	v_count = SW.num_verts;
+	idx = *m_Indices + SW.offset;
+	i_count = u32(SW.num_tris) * 3;
+	return SW.offset + i_count <= m_Indices.size();
+}
+
+namespace
+{
+IC void lewd_bake_vert(vertHW_1W& o, const Fvector& p, const Fvector& n, const Fvector& t, const Fvector& b, float u, float v)
+{
+	Fvector P = p;
+	Fvector2 uv;
+	uv.set(u, v);
+	o.set(P, n, t, b, uv, 0);
+}
+}
+
+bool CSkeletonX::lewd_bake_append(const Fmatrix& xf, const Fvector& origin, xr_vector<vertHW_1W>& V, xr_vector<u16>& I)
+{
+	u32 vc = 0, ic = 0;
+	const u16* idx = nullptr;
+	if (!Parent || !lewd_bake_range(vc, idx, ic) || !idx || !vc || !ic)
+		return false;
+	if (V.size() + vc > 65535)
+		return false;
+
+	// bone matrices in world space (vertex = xf * mRenderTransform[bone] * P)
+	const u16 nb = Parent->LL_BoneCount();
+	static thread_local xr_vector<Fmatrix> W;
+	W.resize(nb);
+	for (u16 b = 0; b < nb; ++b)
+		W[b].mul_43(xf, Parent->LL_GetTransform_R(b));
+
+	const u32 v0 = V.size();
+	const u32 i0 = I.size();
+	V.resize(v0 + vc);
+	bool ok = true;
+
+	if (*Vertices1W && Vertices1W.size() >= vc)
+	{
+		for (u32 k = 0; k < vc && ok; ++k)
+		{
+			const vertBoned1W& s = Vertices1W[k];
+			if (s.matrix >= nb) { ok = false; break; }
+			const Fmatrix& M = W[s.matrix];
+			Fvector p, n, t, b;
+			M.transform_tiny(p, s.P);
+			M.transform_dir(n, s.N);
+			M.transform_dir(t, s.T);
+			M.transform_dir(b, s.B);
+			p.sub(origin);
+			lewd_bake_vert(V[v0 + k], p, n, t, b, s.u, s.v);
+		}
+	}
+	else if (*Vertices2W && Vertices2W.size() >= vc)
+	{
+		for (u32 k = 0; k < vc && ok; ++k)
+		{
+			const vertBoned2W& s = Vertices2W[k];
+			if (s.matrix0 >= nb || s.matrix1 >= nb) { ok = false; break; }
+			const Fmatrix& M0 = W[s.matrix0];
+			const Fmatrix& M1 = W[s.matrix1];
+			Fvector p0, p1, n0, n1, t0, t1, b0, b1, p, n, t, b;
+			M0.transform_tiny(p0, s.P); M1.transform_tiny(p1, s.P);
+			M0.transform_dir(n0, s.N); M1.transform_dir(n1, s.N);
+			M0.transform_dir(t0, s.T); M1.transform_dir(t1, s.T);
+			M0.transform_dir(b0, s.B); M1.transform_dir(b1, s.B);
+			p.lerp(p0, p1, s.w); n.lerp(n0, n1, s.w); t.lerp(t0, t1, s.w); b.lerp(b0, b1, s.w);
+			p.sub(origin);
+			lewd_bake_vert(V[v0 + k], p, n, t, b, s.u, s.v);
+		}
+	}
+	else if (*Vertices3W && Vertices3W.size() >= vc)
+	{
+		for (u32 k = 0; k < vc && ok; ++k)
+		{
+			const vertBoned3W& s = Vertices3W[k];
+			const float w[3] = {s.w[0], s.w[1], 1.f - s.w[0] - s.w[1]};
+			Fvector p = {0, 0, 0}, n = {0, 0, 0}, t = {0, 0, 0}, b = {0, 0, 0}, tmp;
+			for (int j = 0; j < 3 && ok; ++j)
+			{
+				if (s.m[j] >= nb) { ok = false; break; }
+				const Fmatrix& M = W[s.m[j]];
+				M.transform_tiny(tmp, s.P); p.mad(tmp, w[j]);
+				M.transform_dir(tmp, s.N); n.mad(tmp, w[j]);
+				M.transform_dir(tmp, s.T); t.mad(tmp, w[j]);
+				M.transform_dir(tmp, s.B); b.mad(tmp, w[j]);
+			}
+			if (!ok) break;
+			p.sub(origin);
+			lewd_bake_vert(V[v0 + k], p, n, t, b, s.u, s.v);
+		}
+	}
+	else if (*Vertices4W && Vertices4W.size() >= vc)
+	{
+		for (u32 k = 0; k < vc && ok; ++k)
+		{
+			const vertBoned4W& s = Vertices4W[k];
+			const float w[4] = {s.w[0], s.w[1], s.w[2], 1.f - s.w[0] - s.w[1] - s.w[2]};
+			Fvector p = {0, 0, 0}, n = {0, 0, 0}, t = {0, 0, 0}, b = {0, 0, 0}, tmp;
+			for (int j = 0; j < 4 && ok; ++j)
+			{
+				if (s.m[j] >= nb) { ok = false; break; }
+				const Fmatrix& M = W[s.m[j]];
+				M.transform_tiny(tmp, s.P); p.mad(tmp, w[j]);
+				M.transform_dir(tmp, s.N); n.mad(tmp, w[j]);
+				M.transform_dir(tmp, s.T); t.mad(tmp, w[j]);
+				M.transform_dir(tmp, s.B); b.mad(tmp, w[j]);
+			}
+			if (!ok) break;
+			p.sub(origin);
+			lewd_bake_vert(V[v0 + k], p, n, t, b, s.u, s.v);
+		}
+	}
+	else
+		ok = false;
+
+	if (ok)
+	{
+		I.resize(i0 + ic);
+		for (u32 k = 0; k < ic; ++k)
+		{
+			if (idx[k] >= vc) { ok = false; break; }
+			I[i0 + k] = u16(v0 + idx[k]);
+		}
+	}
+	if (!ok)
+	{
+		V.resize(v0);
+		I.resize(i0);
+	}
+	return ok;
+}
+
+namespace
+{
+// one merged mesh: static, drawn with the world matrix of its batch (set by the render graph)
+class FLewdBaked : public Fvisual
+{
+public:
+	virtual void Render(float LOD)
+	{
+#ifdef USE_DX11
+		if (RImplementation.o.ssfx_motionvectors)
+		{
+			// the mesh does not move: last frame's position is this world matrix under last frame's camera
+			Fmatrix wv, wvp;
+			wv.mul_43(RCache.xforms.m_v_prev, RCache.xforms.m_w);
+			wvp.mul(RCache.xforms.m_p_prev, wv);
+			RCache.set_c("m_wvp_prev", wvp);
+		}
+#endif
+		RCache.set_Geometry(rm_geom);
+		RCache.Render(D3DPT_TRIANGLELIST, 0, 0, vCount, 0, dwPrimitives);
+		RCache.stat.r.s_dynamic.add(vCount);
+	}
+};
+
+struct SLewdBakeGroup
+{
+	shared_str shader;
+	shared_str texture;
+	bool no_shadow = false;
+	dxRender_Visual* source = nullptr; // a piece submesh with this material (its shader when it is SKIN_0 too)
+	xr_vector<vertHW_1W> V;
+	xr_vector<u16> I;
+};
+
+FLewdBaked* lewd_bake_mesh(SLewdBakeGroup& g)
+{
+	if (g.V.empty() || g.I.empty())
+		return nullptr;
+	FLewdBaked* B = xr_new<FLewdBaked>();
+	B->dbg_name = "lewd_rubble_bake";
+	B->hud = B->hud_def = false;
+	B->skinning = 0;
+	B->dbg_shader = B->dbg_shader_def = g.shader;
+	B->dbg_texture = B->dbg_texture_def = g.texture;
+	if (g.source && g.source->skinning == 0 && g.source->shader._get())
+		B->shader = g.source->shader;
+	else
+	{
+		const int prev_skinning = Engine.External.GetSkinningMode();
+		B->SetShaderTexture(*g.shader, *g.texture); // compiles the stock shader for SKIN_0
+		Engine.External.SetSkinningMode(prev_skinning);
+	}
+	B->flags.set(IRenderVisualFlags::eNoShadow, g.no_shadow);
+
+	B->vBase = 0;
+	B->vCount = g.V.size();
+	B->iBase = 0;
+	B->iCount = g.I.size();
+	B->dwPrimitives = B->iCount / 3;
+	R_CHK(dx10BufferUtils::CreateVertexBuffer(&B->p_rm_Vertices, &g.V.front(), B->vCount * sizeof(vertHW_1W)));
+	HW.stats_manager.increment_stats_vb(B->p_rm_Vertices);
+	R_CHK(dx10BufferUtils::CreateIndexBuffer(&B->p_rm_Indices, &g.I.front(), B->iCount * sizeof(u16)));
+	HW.stats_manager.increment_stats_ib(B->p_rm_Indices);
+	B->rm_geom.create(dwDecl_01W, B->p_rm_Vertices, B->p_rm_Indices);
+
+	Fbox bb;
+	bb.invalidate();
+	for (const vertHW_1W& v : g.V)
+		bb.modify(Fvector().set(v._P[0], v._P[1], v._P[2]));
+	B->vis.box.set(bb);
+	bb.getsphere(B->vis.sphere.P, B->vis.sphere.R);
+	return B;
+}
+} // namespace
+
+dxRender_Visual* lewd_bake_build(IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n, const Fvector& origin, u32* info)
+{
+	u32 st[4] = {0, 0, 0, 0};
+	xr_vector<SLewdBakeGroup> groups;
+	FHierrarhyVisual* H = nullptr;
+
+	auto flush = [&](SLewdBakeGroup& g) {
+		if (FLewdBaked* B = lewd_bake_mesh(g))
+		{
+			if (!H)
+			{
+				H = xr_new<FHierrarhyVisual>();
+				H->Type = MT_HIERRARHY;
+				H->dbg_name = "lewd_rubble_bake";
+				H->vis.box.invalidate();
+			}
+			H->children.push_back(B);
+			H->vis.box.merge(B->vis.box);
+			++st[2];
+			st[3] += B->dwPrimitives;
+		}
+		g.V.clear();
+		g.I.clear();
+	};
+
+	for (u32 i = 0; i < n; ++i)
+	{
+		dxRender_Visual* V = (dxRender_Visual*)visuals[i];
+		if (!V || (V->Type != MT_SKELETON_RIGID && V->Type != MT_SKELETON_ANIM))
+			continue;
+		CKinematics* K = (CKinematics*)V;
+		xrCriticalSectionGuard guard(&K->UCalc_Mutex);
+		for (u32 c = 0; c < K->children.size(); ++c)
+		{
+			dxRender_Visual* C = (dxRender_Visual*)K->children[c];
+			CSkeletonX* X = smart_cast<CSkeletonX*>(K->children[c]);
+			++st[0];
+			if (!C || !X || !C->shader._get())
+			{
+				++st[1];
+				continue;
+			}
+			const bool no_shadow = !!C->flags.test(IRenderVisualFlags::eNoShadow);
+			SLewdBakeGroup* g = nullptr;
+			for (SLewdBakeGroup& it : groups)
+				if (it.shader == C->dbg_shader && it.texture == C->dbg_texture && it.no_shadow == no_shadow)
+				{
+					g = &it;
+					break;
+				}
+			if (!g)
+			{
+				groups.emplace_back();
+				g = &groups.back();
+				g->shader = C->dbg_shader;
+				g->texture = C->dbg_texture;
+				g->no_shadow = no_shadow;
+				g->source = C;
+				g->V.reserve(4096);
+				g->I.reserve(8192);
+			}
+			u32 vc = 0, ic = 0;
+			const u16* idx = nullptr;
+			if (!X->lewd_bake_range(vc, idx, ic) || vc > 65535)
+			{
+				++st[1];
+				continue;
+			}
+			if (g->V.size() + vc > 65535)
+				flush(*g); // this material's mesh is full: start the next one
+			if (!X->lewd_bake_append(xforms[i], origin, g->V, g->I))
+				++st[1];
+		}
+	}
+	for (SLewdBakeGroup& g : groups)
+		flush(g);
+
+	if (H)
+		H->vis.box.getsphere(H->vis.sphere.P, H->vis.sphere.R);
+	if (info)
+		CopyMemory(info, st, sizeof(st));
+	return H;
+}
+
+#else // DX9: index and vertex buffers are not kept on the CPU the same way
+
+dxRender_Visual* lewd_bake_build(IRenderVisual* const*, const Fmatrix*, u32, const Fvector&, u32* info)
+{
+	if (info)
+		info[0] = info[1] = info[2] = info[3] = 0;
+	return nullptr;
+}
+
+#endif

@@ -212,8 +212,12 @@ void CGameObject::reload(LPCSTR section)
 	m_script_clsid = object_factory().script_clsid(CLS_ID);
 }
 
+void lewd_rubble_bake_forget(CGameObject* O); // lewd_rubble_bake.cpp
+
 void CGameObject::net_Destroy()
 {
+	if (m_lewd_bake_state)
+		lewd_rubble_bake_forget(this);
 #ifdef DEBUG
 	if (psAI_Flags.test(aiDestroy))
 		Msg					("Destroying client object [%d][%s][%x]",ID(),*cName(),this);
@@ -908,9 +912,19 @@ void			CGameObject::dbg_DrawSkeleton	()
 #endif
 
 float g_lewd_shadow_near_dist = 30.f; // LEWD shadow mode 2 (console lewd_shadow_near_dist)
+extern int g_lewd_bake_draw;           // LEWD rubble bake (console lewd_rubble_bake_draw)
 
 void CGameObject::renderable_Render(IDSGraphManager* DM)
 {
+	if (m_lewd_bake_state == 2 && g_lewd_bake_draw)
+	{
+		// a merged batch draws this piece; its bullet marks still belong to its own model
+		inherited::renderable_Render(DM);
+		if (DM->i_mask[IDSGraphManager::fl_normal] && Visual())
+			if (IKinematics* K = Visual()->dcast_PKinematics())
+				K->LewdCalculateWallmarks();
+		return;
+	}
 	if (m_lewd_shadow_mode && DM->i_mask[IDSGraphManager::fl_shmap])
 	{
 		if (m_lewd_shadow_mode == 1)
