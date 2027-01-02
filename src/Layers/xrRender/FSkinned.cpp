@@ -1847,7 +1847,7 @@ dxRender_Visual* lewd_bake_build(IRenderVisual* const* visuals, const Fmatrix* x
 		for (u32 c = 0; c < K->children.size(); ++c)
 		{
 			dxRender_Visual* C = (dxRender_Visual*)K->children[c];
-			CSkeletonX* X = smart_cast<CSkeletonX*>(K->children[c]);
+			CSkeletonX* X = dynamic_cast<CSkeletonX*>((dxRender_Visual*)K->children[c]);
 			++st[0];
 			if (!C || !X || !C->shader._get())
 			{
