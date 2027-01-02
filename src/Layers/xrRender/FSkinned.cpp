@@ -1891,6 +1891,25 @@ struct SLewdBakeState
 		}
 	}
 
+	// uploads up to n of the meshes collected so far; returns how many still wait
+	u32 flush_some(u32 n)
+	{
+		u32 left = 0;
+		for (SLewdBakeGroup& g : groups)
+		{
+			if (g.V.empty() || g.I.empty())
+				continue;
+			if (n)
+			{
+				flush(g);
+				--n;
+			}
+			else
+				++left;
+		}
+		return left;
+	}
+
 	dxRender_Visual* end(u32* info)
 	{
 		for (SLewdBakeGroup& g : groups)
@@ -1931,6 +1950,12 @@ void lewd_bake_add(void* state, IRenderVisual* const* visuals, const Fmatrix* xf
 		S->add(visuals[i], xforms[i]);
 }
 
+u32 lewd_bake_flush(void* state, u32 max_meshes)
+{
+	SLewdBakeState* S = (SLewdBakeState*)state;
+	return S ? S->flush_some(max_meshes) : 0;
+}
+
 // finishes (or with 'abort' drops) the bake and frees the state
 dxRender_Visual* lewd_bake_end(void* state, u32* info, bool abort)
 {
@@ -1946,6 +1971,7 @@ dxRender_Visual* lewd_bake_end(void* state, u32* info, bool abort)
 
 void* lewd_bake_begin(const Fvector&) { return nullptr; }
 void lewd_bake_add(void*, IRenderVisual* const*, const Fmatrix*, u32) {}
+u32 lewd_bake_flush(void*, u32) { return 0; }
 dxRender_Visual* lewd_bake_end(void*, u32* info, bool)
 {
 	if (info)

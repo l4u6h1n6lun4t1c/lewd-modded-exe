@@ -516,6 +516,8 @@ public:
 	// info (optional, 4 values): source submeshes, skipped submeshes (no CPU copy), meshes made, triangles.
 	virtual void* lewd_bake_begin(const Fvector& origin) { return nullptr; }
 	virtual void lewd_bake_add(void* state, IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n) {}
+	// uploads up to max_meshes of the collected meshes (so end() has little left to do); returns how many remain
+	virtual u32 lewd_bake_flush(void* state, u32 max_meshes) { return 0; }
 	virtual IRenderVisual* lewd_bake_end(void* state, u32* info, bool abort) { return nullptr; }
 	virtual void RenderToTarget(RRT target) = 0;
 

@@ -273,7 +273,6 @@ void cell_drop(SCell& C, u32 reason)
 		    C.group, u32(back.size()));
 		watch_add(C.group, C.cell, back);
 	}
-	group_cell_done(C.group);
 }
 
 // start a cell: the pieces still waiting, the centre
@@ -334,7 +333,8 @@ void cell_add(SCell& C, u16 id)
 	C.added.push_back({O, id, X.c, X.k, X.j});
 }
 
-// all pieces are in: the swap, unless one of them moved or went away meanwhile
+// all pieces are in and uploaded: the swap, unless one of them moved or went away meanwhile (the caller then
+// calls group_cell_done)
 void cell_finish(SCell& C)
 {
 	for (const SMember& M : C.added)
@@ -416,12 +416,10 @@ void cell_finish(SCell& C)
 		G.pieces += B->m.size();
 		G.meshes += B->meshes;
 		G.tris += B->tris;
-		G.cell_ms_max = _max(G.cell_ms_max, C.ms);
 	}
 	if (info[1])
 		Msg("! [LEWD bake] batch %u: %u of %u submeshes had no CPU copy and are missing from it", B->serial, info[1],
 		    info[0]);
-	group_cell_done(C.group);
 }
 
 // a baked piece that moved, turned, left or changed
@@ -587,18 +585,36 @@ void lewd_rubble_bake_update()
 			cell_add(C, C.ids[C.next++]);
 			worked = true;
 		}
+		// then the GPU uploads, one mesh at a time within the same budget (they were the 3-5 ms spike of run_bake2)
+		bool uploads_left = false;
+		if (C.next >= C.ids.size() && C.state)
+			while (true)
+			{
+				if (worked && T.GetElapsed_sec() * 1000.f >= budget)
+				{
+					uploads_left = ::Render->lewd_bake_flush(C.state, 0) != 0;
+					break;
+				}
+				const u32 left = ::Render->lewd_bake_flush(C.state, 1);
+				worked = true;
+				if (!left)
+					break;
+			}
 		C.ms += T.GetElapsed_sec() * 1000.f - t0;
-		if (C.next < C.ids.size())
+		if (C.next < C.ids.size() || uploads_left)
 			break; // out of time: this cell goes on next frame
 		const float t1 = T.GetElapsed_sec() * 1000.f;
+		const u32 group = C.group;
 		cell_finish(C);
 		C.ms += T.GetElapsed_sec() * 1000.f - t1;
-		auto it = s_group_stats.find(C.group);
+		auto it = s_group_stats.find(group);
 		if (it != s_group_stats.end())
 		{
 			it->second.ms_total += C.ms;
 			it->second.frames += C.frames;
+			it->second.cell_ms_max = _max(it->second.cell_ms_max, C.ms);
 		}
+		group_cell_done(group); // after the stats, so the group's done line counts this cell
 		s_build_ms_max = _max(s_build_ms_max, C.ms);
 		s_pending.pop_front();
 		last = nullptr;

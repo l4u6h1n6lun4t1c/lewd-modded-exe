@@ -256,6 +256,7 @@ public:
 	virtual u32 lewd_unhide_visuals(const u32* ids, u32 n);
 	virtual void* lewd_bake_begin(const Fvector& origin);
 	virtual void lewd_bake_add(void* state, IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n);
+	virtual u32 lewd_bake_flush(void* state, u32 max_meshes);
 	virtual IRenderVisual* lewd_bake_end(void* state, u32* info, bool abort);
 	FSlideWindowItem* getSWI(int id);
 	IRender_Portal* getPortal(int id);
