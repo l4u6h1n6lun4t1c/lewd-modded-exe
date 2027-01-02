@@ -298,6 +298,10 @@ CLevel::~CLevel()
 {
     PROF_EVENT("CLevel::~CLevel", PROF_CAT(Scene));
 	g_lewd_freeze_watch_off = true;      // LEWD t71: no freeze watchdog flush while the level is torn down
+	{
+		extern void lewd_rubble_bake_clear(); // LEWD rubble bake: merged batches go with the level
+		lewd_rubble_bake_clear();
+	}
     //crash_saving::save_impl = nullptr; // CLevel not available, disable crash save
     xr_delete(g_player_hud);
     delete_data(m_script_attachments);
@@ -1060,6 +1064,11 @@ void CLevel::OnFrame()
 	{
 		extern void lewd_cam_occlusion_update();
 		lewd_cam_occlusion_update();
+	}
+	// LEWD rubble bake: merge queued cells, dissolve batches whose pieces moved (no frame is drawn here)
+	{
+		extern void lewd_rubble_bake_update();
+		lewd_rubble_bake_update();
 	}
 
 #ifdef DEBUG_MEMORY_MANAGER

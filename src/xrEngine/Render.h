@@ -171,6 +171,9 @@ public:
 	virtual float get_luminocity() = 0;
 	virtual float get_luminocity_hemi() = 0;
 	virtual float* get_luminocity_hemi_cube() = 0;
+	// LEWD rubble bake: take over another object's lighting state (hemi, sun, hemi cube, nearby lights), as if it
+	// had been traced at 'at' (the new owner's light sample point), so the next light update does not start over
+	virtual void lewd_copy_light(IRender_ObjectSpecific* from, const Fvector& at) {}
 
 	virtual ~IRender_ObjectSpecific()
 	{
@@ -506,6 +509,16 @@ public:
 	virtual u32 lewd_unhide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n) { return 0; }
 	virtual u32 lewd_unhide_occluders(const Fobb& box) { return 0; }
 	virtual u32 lewd_unhide_visuals(const u32* ids, u32 n) { return 0; }
+	// LEWD rubble bake: merge the current pose (full detail) of skinned models into rigid meshes, one per material
+	// (split at 65k vertices), vertices relative to 'origin', over as many calls as the caller likes:
+	// begin -> state (null when this renderer cannot bake), add (xforms[i] = world matrix of visuals[i]),
+	// end -> a new visual the caller owns (free it with model_Delete); end with abort = true drops the work.
+	// info (optional, 4 values): source submeshes, skipped submeshes (no CPU copy), meshes made, triangles.
+	virtual void* lewd_bake_begin(const Fvector& origin) { return nullptr; }
+	virtual void lewd_bake_add(void* state, IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n) {}
+	// uploads up to max_meshes of the collected meshes (so end() has little left to do); returns how many remain
+	virtual u32 lewd_bake_flush(void* state, u32 max_meshes) { return 0; }
+	virtual IRenderVisual* lewd_bake_end(void* state, u32* info, bool abort) { return nullptr; }
 	virtual void RenderToTarget(RRT target) = 0;
 
 	// GPU timeline scope around a pass drawn from outside the renderer

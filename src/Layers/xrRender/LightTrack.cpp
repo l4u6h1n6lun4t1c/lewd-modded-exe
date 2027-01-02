@@ -49,6 +49,39 @@ CROS_impl::CROS_impl()
 	//#endif
 }
 
+// LEWD rubble bake: a merged rubble mesh starts with the light its pieces had (they keep theirs while hidden), so
+// the swap shows no change of brightness. Ray caches and the light touch list are not taken over.
+void CROS_impl::lewd_copy_light(IRender_ObjectSpecific* from_, const Fvector& at)
+{
+	CROS_impl* from = smart_cast<CROS_impl*>(from_);
+	if (!from || from == this)
+		return;
+	MODE = from->MODE;
+	lights = from->lights;
+	CopyMemory(result, from->result, sizeof(result));
+	result_count = from->result_count;
+	result_iterator = from->result_iterator;
+	result_sun = from->result_sun;
+	CopyMemory(hemi_cube, from->hemi_cube, sizeof(hemi_cube));
+	CopyMemory(hemi_cube_smooth, from->hemi_cube_smooth, sizeof(hemi_cube_smooth));
+	hemi_value = from->hemi_value;
+	hemi_smooth = from->hemi_smooth;
+	sun_value = from->sun_value;
+	sun_smooth = from->sun_smooth;
+	approximate = from->approximate;
+	lewd_sun_static = from->lewd_sun_static;
+	lewd_snap = false;
+	lewd_prev_pos = at;
+	lewd_prev_ok = true;
+	dwFrame = Device.dwFrame;
+	dwFrameSmooth = Device.dwFrame;
+#if RENDER!=R_R1
+	last_position = at;
+	ticks_to_update = from->ticks_to_update;
+	sky_rays_uptodate = from->sky_rays_uptodate;
+#endif
+}
+
 void CROS_impl::add(light* source)
 {
 	// Search

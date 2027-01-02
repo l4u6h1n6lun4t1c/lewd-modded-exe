@@ -12,6 +12,7 @@
 // refs
 class CKinematics;
 class Fvisual;
+struct vertHW_1W; // FSkinned.cpp
 
 //.#pragma pack(push,4)
 
@@ -125,6 +126,13 @@ public:
 	                      u16 bone_id) =0;
 	virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                          u16 bone_id) =0;
+
+	// LEWD rubble bake (FSkinned.cpp, DX10/DX11 only): where the full-detail triangles of this submesh are
+	// (indices into its own vertices 0..v_count-1); false when there is no CPU copy of them
+	virtual bool lewd_bake_range(u32& v_count, const u16*& idx, u32& i_count) { return false; }
+	// append this submesh at its current pose as rigid vertices: model space through 'xf' (world), minus 'origin'.
+	// Indices are appended relative to the vertices already in V. False (nothing appended) without CPU copies.
+	bool lewd_bake_append(const Fmatrix& xf, const Fvector& origin, xr_vector<vertHW_1W>& V, xr_vector<u16>& I);
 
 #if defined(USE_DX10) || defined(USE_DX11)
 protected:
