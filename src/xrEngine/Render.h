@@ -509,12 +509,14 @@ public:
 	virtual u32 lewd_unhide_static_tris(u32 alt, u32 ib, const u32* offsets, const u32* counts, u32 n) { return 0; }
 	virtual u32 lewd_unhide_occluders(const Fobb& box) { return 0; }
 	virtual u32 lewd_unhide_visuals(const u32* ids, u32 n) { return 0; }
-	// LEWD rubble bake: merge the current pose (full detail) of these skinned models into rigid meshes, one per
-	// material (split at 65k vertices), vertices relative to 'origin'; xforms[i] = world matrix of visuals[i].
-	// Returns a new visual the caller owns (free it with model_Delete), null when this renderer cannot bake.
+	// LEWD rubble bake: merge the current pose (full detail) of skinned models into rigid meshes, one per material
+	// (split at 65k vertices), vertices relative to 'origin', over as many calls as the caller likes:
+	// begin -> state (null when this renderer cannot bake), add (xforms[i] = world matrix of visuals[i]),
+	// end -> a new visual the caller owns (free it with model_Delete); end with abort = true drops the work.
 	// info (optional, 4 values): source submeshes, skipped submeshes (no CPU copy), meshes made, triangles.
-	virtual IRenderVisual* lewd_bake_visuals(IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n,
-	                                         const Fvector& origin, u32* info) { return nullptr; }
+	virtual void* lewd_bake_begin(const Fvector& origin) { return nullptr; }
+	virtual void lewd_bake_add(void* state, IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n) {}
+	virtual IRenderVisual* lewd_bake_end(void* state, u32* info, bool abort) { return nullptr; }
 	virtual void RenderToTarget(RRT target) = 0;
 
 	// GPU timeline scope around a pass drawn from outside the renderer

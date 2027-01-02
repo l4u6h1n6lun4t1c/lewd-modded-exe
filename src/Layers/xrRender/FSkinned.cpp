@@ -1812,13 +1812,17 @@ FLewdBaked* lewd_bake_mesh(SLewdBakeGroup& g)
 }
 } // namespace
 
-dxRender_Visual* lewd_bake_build(IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n, const Fvector& origin, u32* info)
+// A bake is built over several frames: lewd_bake_begin, lewd_bake_add for a few pieces per frame, lewd_bake_end.
+// The materials of a cell collect across the calls, so spreading the work does not make more draws.
+struct SLewdBakeState
 {
-	u32 st[4] = {0, 0, 0, 0};
 	xr_vector<SLewdBakeGroup> groups;
 	FHierrarhyVisual* H = nullptr;
+	u32 st[4] = {0, 0, 0, 0};
+	Fvector origin = {0.f, 0.f, 0.f};
 
-	auto flush = [&](SLewdBakeGroup& g) {
+	void flush(SLewdBakeGroup& g)
+	{
 		if (FLewdBaked* B = lewd_bake_mesh(g))
 		{
 			if (!H)
@@ -1835,19 +1839,19 @@ dxRender_Visual* lewd_bake_build(IRenderVisual* const* visuals, const Fmatrix* x
 		}
 		g.V.clear();
 		g.I.clear();
-	};
+	}
 
-	for (u32 i = 0; i < n; ++i)
+	void add(IRenderVisual* visual, const Fmatrix& xform)
 	{
-		dxRender_Visual* V = (dxRender_Visual*)visuals[i];
+		dxRender_Visual* V = (dxRender_Visual*)visual;
 		if (!V || (V->Type != MT_SKELETON_RIGID && V->Type != MT_SKELETON_ANIM))
-			continue;
+			return;
 		CKinematics* K = (CKinematics*)V;
 		xrCriticalSectionGuard guard(&K->UCalc_Mutex);
 		for (u32 c = 0; c < K->children.size(); ++c)
 		{
 			dxRender_Visual* C = (dxRender_Visual*)K->children[c];
-			CSkeletonX* X = dynamic_cast<CSkeletonX*>((dxRender_Visual*)K->children[c]);
+			CSkeletonX* X = dynamic_cast<CSkeletonX*>(C);
 			++st[0];
 			if (!C || !X || !C->shader._get())
 			{
@@ -1882,23 +1886,67 @@ dxRender_Visual* lewd_bake_build(IRenderVisual* const* visuals, const Fmatrix* x
 			}
 			if (g->V.size() + vc > 65535)
 				flush(*g); // this material's mesh is full: start the next one
-			if (!X->lewd_bake_append(xforms[i], origin, g->V, g->I))
+			if (!X->lewd_bake_append(xform, origin, g->V, g->I))
 				++st[1];
 		}
 	}
-	for (SLewdBakeGroup& g : groups)
-		flush(g);
 
-	if (H)
-		H->vis.box.getsphere(H->vis.sphere.P, H->vis.sphere.R);
-	if (info)
-		CopyMemory(info, st, sizeof(st));
-	return H;
+	dxRender_Visual* end(u32* info)
+	{
+		for (SLewdBakeGroup& g : groups)
+			flush(g);
+		groups.clear();
+		if (H)
+			H->vis.box.getsphere(H->vis.sphere.P, H->vis.sphere.R);
+		if (info)
+			CopyMemory(info, st, sizeof(st));
+		dxRender_Visual* r = H;
+		H = nullptr;
+		return r;
+	}
+
+	~SLewdBakeState()
+	{
+		if (H)
+		{
+			IRenderVisual* v = H;
+			::Render->model_Delete(v);
+		}
+	}
+};
+
+void* lewd_bake_begin(const Fvector& origin)
+{
+	SLewdBakeState* S = xr_new<SLewdBakeState>();
+	S->origin = origin;
+	return S;
+}
+
+void lewd_bake_add(void* state, IRenderVisual* const* visuals, const Fmatrix* xforms, u32 n)
+{
+	SLewdBakeState* S = (SLewdBakeState*)state;
+	if (!S)
+		return;
+	for (u32 i = 0; i < n; ++i)
+		S->add(visuals[i], xforms[i]);
+}
+
+// finishes (or with 'abort' drops) the bake and frees the state
+dxRender_Visual* lewd_bake_end(void* state, u32* info, bool abort)
+{
+	SLewdBakeState* S = (SLewdBakeState*)state;
+	if (!S)
+		return nullptr;
+	dxRender_Visual* r = abort ? nullptr : S->end(info);
+	xr_delete(S); // an aborted bake's meshes go with the state
+	return r;
 }
 
 #else // DX9: index and vertex buffers are not kept on the CPU the same way
 
-dxRender_Visual* lewd_bake_build(IRenderVisual* const*, const Fmatrix*, u32, const Fvector&, u32* info)
+void* lewd_bake_begin(const Fvector&) { return nullptr; }
+void lewd_bake_add(void*, IRenderVisual* const*, const Fmatrix*, u32) {}
+dxRender_Visual* lewd_bake_end(void*, u32* info, bool)
 {
 	if (info)
 		info[0] = info[1] = info[2] = info[3] = 0;

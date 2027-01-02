@@ -3517,10 +3517,11 @@ static u32 lewd_rubble_bake_l(::luabind::object t, float cell)
 static u32 lewd_rubble_unbake_l(u32 group) { return lewd_rubble_unbake(group); }
 static u32 lewd_rubble_baked_l(u16 id) { return lewd_rubble_bake_state(id); }
 
-// level.lewd_rubble_bake_poll() -> { {group=, batch=, pieces=, reason=, reason_name=}, ... } since the last call
-static ::luabind::object lewd_rubble_bake_poll_l()
+// level.lewd_rubble_bake_poll() -> { {group=, batch=, pieces=, reason=, reason_name=}, ... } since the last call.
+// Tables are built on the caller's lua_State (raw<1>): one made on the engine's main state came back nil/empty in
+// a script coroutine (village_bake1).
+static ::luabind::object lewd_rubble_bake_poll_l(lua_State* L)
 {
-	lua_State* L = ai().script_engine().lua();
 	xr_vector<SLewdBakeEvent> ev;
 	lewd_rubble_bake_take_events(ev);
 	::luabind::object t = ::luabind::newtable(L);
@@ -3528,33 +3529,37 @@ static ::luabind::object lewd_rubble_bake_poll_l()
 	for (const SLewdBakeEvent& e : ev)
 	{
 		::luabind::object r = ::luabind::newtable(L);
-		r["group"] = e.group;
-		r["batch"] = e.batch;
-		r["pieces"] = e.pieces;
-		r["reason"] = e.reason;
+		r["group"] = int(e.group);
+		r["batch"] = int(e.batch);
+		r["pieces"] = int(e.pieces);
+		r["reason"] = int(e.reason);
 		r["reason_name"] = e.reason_name;
 		t[i++] = r;
 	}
 	return t;
 }
 
-// level.lewd_rubble_bake_stats(reset_max) -> table
-static ::luabind::object lewd_rubble_bake_stats_l(bool reset)
+// level.lewd_rubble_bake_stats(reset_max) -> table; done = nothing queued or being built
+static ::luabind::object lewd_rubble_bake_stats_l(lua_State* L, bool reset)
 {
 	SLewdBakeStats s;
 	lewd_rubble_bake_get_stats(s, reset);
-	::luabind::object t = ::luabind::newtable(ai().script_engine().lua());
-	t["batches"] = s.batches;
-	t["pieces"] = s.pieces;
-	t["meshes"] = s.meshes;
-	t["tris"] = s.tris;
-	t["pending_cells"] = s.pending_cells;
-	t["pending_pieces"] = s.pending_pieces;
-	t["baked_total"] = s.baked_total;
-	t["dissolved_total"] = s.dissolved_total;
-	t["failed_total"] = s.failed_total;
+	::luabind::object t = ::luabind::newtable(L);
+	t["batches"] = int(s.batches);
+	t["pieces"] = int(s.pieces);
+	t["meshes"] = int(s.meshes);
+	t["tris"] = int(s.tris);
+	t["pending_cells"] = int(s.pending_cells);
+	t["pending_pieces"] = int(s.pending_pieces);
+	t["watching"] = int(s.watching);
+	t["baked_total"] = int(s.baked_total);
+	t["dissolved_total"] = int(s.dissolved_total);
+	t["failed_total"] = int(s.failed_total);
+	t["rebaked_total"] = int(s.rebaked_total);
+	t["aborted_total"] = int(s.aborted_total);
 	t["build_ms_max"] = s.build_ms_max;
 	t["frame_ms_max"] = s.frame_ms_max;
+	t["done"] = s.pending_cells == 0;
 	return t;
 }
 
@@ -3664,8 +3669,8 @@ void CLevel::script_register(lua_State* L)
 			def("lewd_rubble_bake", &lewd_rubble_bake_l),           // LEWD rubble bake
 			def("lewd_rubble_unbake", &lewd_rubble_unbake_l),
 			def("lewd_rubble_baked", &lewd_rubble_baked_l),
-			def("lewd_rubble_bake_poll", &lewd_rubble_bake_poll_l),
-			def("lewd_rubble_bake_stats", &lewd_rubble_bake_stats_l),
+			def("lewd_rubble_bake_poll", &lewd_rubble_bake_poll_l, raw<1>()),
+			def("lewd_rubble_bake_stats", &lewd_rubble_bake_stats_l, raw<1>()),
 			def("burn_area_add", &burn_area_add),            // LEWD B10
 			def("burn_area_clear", &burn_area_clear),
 			def("burn_area_count", &burn_area_count),
