@@ -9,7 +9,7 @@ struct SLewdBakeEvent
 	u32 group;   // the bake call's handle
 	u32 batch;   // the batch that came apart (0 when a cell could not be merged at all)
 	u32 pieces;  // pieces drawn on their own again
-	u32 reason;  // 1 moved, 2 destroyed, 3 unbaked, 4 invalid, 5 failed
+	u32 reason;  // 1 moved, 2 destroyed, 3 unbaked, 4 invalid, 5 failed, 6 rebake (queued again), 7 aborted
 	LPCSTR reason_name;
 };
 
@@ -17,8 +17,9 @@ struct SLewdBakeStats
 {
 	u32 batches = 0, pieces = 0, meshes = 0, tris = 0;
 	u32 pending_cells = 0, pending_pieces = 0;
-	u32 baked_total = 0, dissolved_total = 0, failed_total = 0;
-	float build_ms_max = 0.f; // longest single cell build
+	u32 watching = 0; // dissolved pieces waiting to be still for lewd_rubble_bake_rebake_s
+	u32 baked_total = 0, dissolved_total = 0, failed_total = 0, rebaked_total = 0, aborted_total = 0;
+	float build_ms_max = 0.f; // longest single cell build (summed over its frames)
 	float frame_ms_max = 0.f; // most build time spent in one frame
 };
 

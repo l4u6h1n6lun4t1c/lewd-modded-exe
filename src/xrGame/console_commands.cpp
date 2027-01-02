@@ -82,6 +82,7 @@ extern float g_lewd_shadow_near_dist; // LEWD shadow mode (GameObject.cpp)
 extern float g_lewd_bake_budget_ms;   // LEWD rubble bake (lewd_rubble_bake.cpp)
 extern float g_lewd_bake_move_eps;
 extern int g_lewd_bake_draw;
+extern float g_lewd_bake_rebake_s;
 extern u64 g_qwEStartGameTime;
 
 ENGINE_API
@@ -3396,6 +3397,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "lewd_rubble_bake_budget_ms", &g_lewd_bake_budget_ms, 0.1f, 20.f); // LEWD rubble bake: build ms per frame
 	CMD4(CCC_Float, "lewd_rubble_bake_move_eps", &g_lewd_bake_move_eps, 0.001f, 1.f); // m a baked piece may move
 	CMD4(CCC_Integer, "lewd_rubble_bake_draw", &g_lewd_bake_draw, 0, 1); // 0: batches hidden, pieces drawn (A/B)
+	CMD4(CCC_Float, "lewd_rubble_bake_rebake_s", &g_lewd_bake_rebake_s, 0.f, 600.f); // dissolved + still -> bake again (0 off)
 	CMD4(CCC_Float, "lewd_hull_release_min_mass", &g_lewd_hull_release_min_mass, 0.f, 1000000.f);
 	// LEWD B12: 1 = camera occlusion fade works when a script enables it, 0 = the API is a no-op
 	CMD4(CCC_Integer, "lewd_camera_cull", &g_lewd_camera_cull, 0, 1);
